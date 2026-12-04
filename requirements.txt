@@ -1,0 +1,6 @@
+numpy==2.2.5
+scipy==1.16.2
+pandas==2.3.2
+matplotlib==3.10.3
+scikit-image==0.25.2
+Pillow==13.0.0
