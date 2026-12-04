@@ -275,8 +275,8 @@ def uniform_figures(df):
     fig.tight_layout(rect=(0, 0, 1, 0.86)); save(fig, "uniform_point_sets.png")
 
 
-def sensitivity_figures():
-    path = RES / "sweep_metrics.csv"
+def sensitivity_figures(suffix=""):
+    path = RES / f"sweep_metrics{suffix}.csv"
     if not path.exists():
         return
     df = pd.read_csv(path)
@@ -315,7 +315,7 @@ def main():
     qualitative_figures()
     quantitative_figures(df, image_method, paired)
     uniform_figures(uniform)
-    sensitivity_figures()
+    sensitivity_figures(args.suffix)
     print("Generated figures and statistical tables")
 
 

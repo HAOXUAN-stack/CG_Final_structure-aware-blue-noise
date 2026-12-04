@@ -18,7 +18,7 @@ from metrics import reconstruction_metrics, point_periodogram, radial_spectrum
 
 ROOT = Path(__file__).resolve().parents[1]
 METHODS = ["wcs", "bnot", "aniso", "entropy", "full", "fixed_edge", "dr", "dr_full"]
-LAMBDA_DEREG = 2.0  # pilot-tuned; see results/uniform_metrics_soft.csv
+LAMBDA_DEREG = 32.0  # pilot on uniform density: cv_nn +23% vs BNOT at <0.6% capacity RMS
 
 
 def run_main_task(task):

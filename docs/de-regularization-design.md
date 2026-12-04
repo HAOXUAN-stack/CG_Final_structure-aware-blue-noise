@@ -1,6 +1,9 @@
 # Design note: variational de-regularity (L2)
 
-Status: proposal for discussion — not yet implemented.
+Status: **D1 implemented** (`DistanceEntropy` in `src/saot.py`, methods `dr` / `dr_full`).
+λ_d = 32 chosen by uniform-density pilot: cv_nn +23% vs BNOT at <0.6% capacity RMS
+(λ = 128 starts to damage capacity). See the `dereg` sweep in `run_sweep.py` and the
+uniform spectral experiment for validation data.
 
 ## Problem
 

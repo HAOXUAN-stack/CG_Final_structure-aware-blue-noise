@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Structure-Aware OT Blue Noise — 交互式滑块 Demo</title>
+<style>
+  :root { --bg:#f5f6f7; --panel:#ffffff; --ink:#202426; --accent:#315C72; --line:#d9dde0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+         background:var(--bg); color:var(--ink); }
+  header { background:var(--accent); color:#fff; padding:14px 22px; }
+  header h1 { margin:0; font-size:19px; font-weight:600; }
+  header p { margin:4px 0 0; font-size:12.5px; opacity:.85; }
+  .wrap { display:flex; gap:16px; padding:16px 22px; max-width:1280px; margin:0 auto; }
+  .canvas-col { flex:1 1 auto; min-width:0; }
+  .panel { width:320px; flex:0 0 320px; background:var(--panel); border:1px solid var(--line);
+           border-radius:10px; padding:14px 16px; align-self:flex-start; }
+  canvas { width:100%; background:#fff; border:1px solid var(--line); border-radius:8px;
+           display:block; cursor:crosshair; }
+  .row { margin:10px 0 2px; }
+  .row label { display:flex; justify-content:space-between; font-size:13px; margin-bottom:2px; }
+  .row label .val { font-family:Consolas,monospace; color:var(--accent); }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  select, button { width:100%; padding:7px 9px; font-size:13.5px; border:1px solid var(--line);
+                   border-radius:7px; background:#fff; margin-top:6px; }
+  button { cursor:pointer; background:var(--accent); color:#fff; border:none; }
+  button.secondary { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .group { border-top:1px dashed var(--line); margin-top:12px; padding-top:6px; }
+  .group h3 { margin:6px 0 4px; font-size:13px; color:#556; }
+  .hint { font-size:11.5px; color:#778; margin-top:8px; line-height:1.5; }
+  .zoombox { margin-top:12px; }
+  .zoombox canvas { cursor:move; }
+  footer { text-align:center; font-size:11.5px; color:#889; padding:10px 0 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Structure-Aware Optimal-Transport Blue Noise — 交互式 Demo</h1>
+  <p>容量约束保持不变，正则项只作用于位置子步（block-coordinate）。拖动滑块在预计算的采样结果之间切换；点击左侧图像设置放大镜中心。</p>
+</header>
+
+<div class="wrap">
+  <div class="canvas-col">
+    <canvas id="main" width="640" height="640"></canvas>
+    <div class="zoombox">
+      <h3 style="font-size:13px;color:#556;margin:4px 0 4px;">放大镜（4×，拖动改变中心）</h3>
+      <canvas id="zoom" width="640" height="320"></canvas>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <label>输入图像</label>
+      <select id="image"></select>
+    </div>
+
+    <div class="group">
+      <h3>方法预设</h3>
+      <select id="preset">
+        <option value="bnot">BNOT-Raster（各向同性基线）</option>
+        <option value="full">SAOT-Full（本方法）</option>
+        <option value="custom">手动调节正则项</option>
+      </select>
+    </div>
+
+    <div class="group">
+      <h3>正则项权重（吸附到预计算值）</h3>
+      <div class="row">
+        <label>λ<sub>a</sub> 各向异性 <span class="val" id="laVal">0.04</span></label>
+        <input type="range" id="la" min="0" max="4" value="1">
+      </div>
+      <div class="row">
+        <label>λ<sub>e</sub> 边缘熵 <span class="val" id="leVal">0.005</span></label>
+        <input type="range" id="le" min="0" max="4" value="1">
+      </div>
+      <div class="row">
+        <label>λ<sub>d</sub> 去规则化 <span class="val" id="ldVal">0</span></label>
+        <input type="range" id="ld" min="0" max="4" value="0">
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>渲染</h3>
+      <div class="row">
+        <label>点大小 <span class="val" id="psVal">2.6</span></label>
+        <input type="range" id="ps" min="1" max="6" step="0.2" value="2.6">
+      </div>
+      <div class="row">
+        <label>笔画长度 <span class="val" id="slVal">1.0</span></label>
+        <input type="range" id="sl" min="0" max="2.5" step="0.1" value="1">
+      </div>
+      <select id="renderMode">
+        <option value="dots">点渲染</option>
+        <option value="strokes">方向笔画渲染（coherence 控制长度）</option>
+      </select>
+      <button id="toggleZoom">放大镜：开</button>
+      <button class="secondary" id="resetView">重置视图</button>
+    </div>
+
+    <div class="hint">
+      变体说明：滑块会自动吸附到该图像预先计算好的权重组合（离线求解、前端零计算）。
+      同一位置切换 λ<sub>a</sub> 0→0.16 可以看到点沿结构方向聚拢成笔画；
+      λ<sub>d</sub> 增大时近邻间距分布更分散（去规则化）。
+    </div>
+  </div>
+</div>
+<footer>CS460 Final Project · Structure-Aware Optimal-Transport Blue Noise Sampling · 预计算点集 + 纯前端 Canvas</footer>
+
+<script>
+const LA = [0, 0.02, 0.04, 0.08, 0.16];
+const LE = [0, 0.002, 0.005, 0.01, 0.02];
+const LD = [0, 8, 16, 32, 64];
+const IMGS = ["sharp_edge", "diagonal_bands", "camera"];
+const store = {};   // name -> payload
+const state = { img:"sharp_edge", variant:null, zoomOn:true, zx:0.5, zy:0.5, zoom:4 };
+
+function loadData(name) {
+  return fetch("data_" + name + ".json").then(r => r.json()).then(p => { store[name] = p; return p; });
+}
+
+function snap(v, grid) {
+  let best = 0, bd = Infinity;
+  grid.forEach((g, i) => { const d = Math.abs(g - v); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+
+function currentVariant() {
+  const p = store[state.img];
+  if (!p) return null;
+  const preset = document.getElementById("preset").value;
+  if (preset === "bnot") return p.variants.find(v => v.label === "bnot");
+  if (preset === "full") {
+    return p.variants.find(v => v.lambda_aniso === 0.04 && v.lambda_edge === 0.005 && v.lambda_dereg === 0);
+  }
+  const ia = snap(+document.getElementById("la").value ? LA[+document.getElementById("la").value] : 0, LA);
+  const la = LA[+document.getElementById("la").value];
+  const le = LE[+document.getElementById("le").value];
+  const ld = LD[+document.getElementById("ld").value];
+  // nearest precomputed combination: exact la+le match with closest ld, etc.
+  let best = null, bs = Infinity;
+  for (const v of p.variants) {
+    if (v.label === "bnot") continue;
+    const s = Math.abs(v.lambda_aniso - la) * 3 + Math.abs(v.lambda_edge - le) * 3 + Math.abs(v.lambda_dereg - ld);
+    if (s < bs) { bs = s; best = v; }
+  }
+  return best;
+}
+
+function draw() {
+  const p = store[state.img];
+  if (!p) return;
+  const v = currentVariant();
+  state.variant = v;
+  const main = document.getElementById("main");
+  const ctx = main.getContext("2d");
+  const scale = main.width / p.width;
+  ctx.clearRect(0, 0, main.width, main.height);
+  const img = new Image();
+  // image drawn synchronously via data URL cache
+  drawNow(img, v, ctx, scale, p);
+}
+
+const imgCache = {};
+function getImage(p, cb) {
+  if (imgCache[p.image_png]) { cb(imgCache[p.image_png]); return; }
+  const im = new Image();
+  im.onload = () => { imgCache[p.image_png] = im; cb(im); };
+  im.src = p.image_png;
+}
+
+let pendingImg = null;
+function drawNow() {
+  const p = store[state.img];
+  const main = document.getElementById("main");
+  const ctx = main.getContext("2d");
+  const scale = main.width / p.width;
+  const v = currentVariant();
+  const im = imgCache[p.image_png];
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, main.width, main.height);
+  if (im) ctx.drawImage(im, 0, 0, main.width, main.height);
+  if (!v) return;
+  const ps = +document.getElementById("ps").value;
+  const mode = document.getElementById("renderMode").value;
+  const sl = +document.getElementById("sl").value;
+  ctx.save();
+  if (mode === "dots") {
+    ctx.fillStyle = "rgba(26,30,33,0.92)";
+    for (const [x, y] of v.points) {
+      ctx.beginPath();
+      ctx.arc(x * scale, y * scale, ps * scale / 2, 0, 7);
+      ctx.fill();
+    }
+  } else {
+    ctx.strokeStyle = "rgba(26,30,33,0.85)";
+    ctx.lineWidth = Math.max(1, ps * scale / 3);
+    ctx.lineCap = "round";
+    for (let i = 0; i < v.points.length; i++) {
+      const [x, y] = v.points[i];
+      const c = v.coherence[i];
+      const len = sl * (0.45 + 0.75 * c) * 6 * scale;  // ~median NN spacing scale
+      const dx = Math.cos(v.theta[i]) * len / 2, dy = Math.sin(v.theta[i]) * len / 2;
+      ctx.beginPath();
+      ctx.moveTo(x * scale - dx, y * scale - dy);
+      ctx.lineTo(x * scale + dx, y * scale + dy);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  drawZoom();
+}
+
+function drawZoom() {
+  const p = store[state.img];
+  const v = state.variant;
+  const zc = document.getElementById("zoom");
+  const zctx = zc.getContext("2d");
+  if (!state.zoomOn) { zctx.fillStyle="#eef1f2"; zctx.fillRect(0,0,zc.width,zc.height);
+    zctx.fillStyle="#889"; zctx.font="13px sans-serif";
+    zctx.fillText("放大镜已关闭", 20, 30); return; }
+  const im = imgCache[p.image_png];
+  const view = zc.width / state.zoom / p.width;  // source fraction
+  const sw = p.width * view, sh = p.height * view;
+  const sx = Math.max(0, Math.min(p.width - sw, state.zx * p.width - sw / 2));
+  const sy = Math.max(0, Math.min(p.height - sh, state.zy * p.height - sh / 2));
+  zctx.fillStyle = "#fff"; zctx.fillRect(0, 0, zc.width, zc.height);
+  // draw the region pixelated-zoomed
+  zctx.imageSmoothingEnabled = false;
+  if (im) zctx.drawImage(im, sx, sy, sw, sh, 0, 0, zc.width, zc.height);
+  if (!v) return;
+  const ps = +document.getElementById("ps").value;
+  const mode = document.getElementById("renderMode").value;
+  const sl = +document.getElementById("sl").value;
+  const k = zc.width / sw;  // zoom factor in canvas units
+  const ox = -sx * k, oy = -sy * k;
+  if (mode === "dots") {
+    zctx.fillStyle = "rgba(26,30,33,0.92)";
+    for (const [x, y] of v.points) {
+      zctx.beginPath();
+      zctx.arc(x * k + ox, y * k + oy, ps * k / 2, 0, 7);
+      zctx.fill();
+    }
+  } else {
+    zctx.strokeStyle = "rgba(26,30,33,0.85)";
+    zctx.lineWidth = Math.max(1, ps * k / 3);
+    zctx.lineCap = "round";
+    for (let i = 0; i < v.points.length; i++) {
+      const [x, y] = v.points[i];
+      const c = v.coherence[i];
+      const len = sl * (0.45 + 0.75 * c) * 6 * k;
+      const dx = Math.cos(v.theta[i]) * len / 2, dy = Math.sin(v.theta[i]) * len / 2;
+      zctx.beginPath();
+      zctx.moveTo(x * k + ox - dx, y * k + oy - dy);
+      zctx.lineTo(x * k + ox + dx, y * k + oy + dy);
+      zctx.stroke();
+    }
+  }
+}
+
+function updateLabels() {
+  document.getElementById("laVal").textContent = LA[+document.getElementById("la").value] || 0;
+  document.getElementById("leVal").textContent = LE[+document.getElementById("le").value] || 0;
+  document.getElementById("ldVal").textContent = LD[+document.getElementById("ld").value] || 0;
+}
+
+function bindEvents() {
+  for (const id of ["la", "le", "ld", "ps", "sl"]) {
+    document.getElementById(id).addEventListener("input", () => { updateLabels(); draw(); });
+  }
+  document.getElementById("renderMode").addEventListener("change", draw);
+  document.getElementById("preset").addEventListener("change", draw);
+  document.getElementById("image").addEventListener("change", e => {
+    state.img = e.target.value;
+    if (!store[state.img]) loadData(state.img).then(() => { getImage(store[state.img], draw); });
+    else getImage(store[state.img], draw);
+  });
+  document.getElementById("toggleZoom").addEventListener("click", e => {
+    state.zoomOn = !state.zoomOn;
+    e.target.textContent = "放大镜：" + (state.zoomOn ? "开" : "关");
+    drawZoom();
+  });
+  document.getElementById("resetView").addEventListener("click", () => {
+    state.zx = 0.5; state.zy = 0.5; draw();
+  });
+  const main = document.getElementById("main");
+  main.addEventListener("click", e => {
+    const p = store[state.img]; if (!p) return;
+    const r = main.getBoundingClientRect();
+    state.zx = (e.clientX - r.left) / r.width;
+    state.zy = (e.clientY - r.top) / r.height;
+    drawZoom();
+  });
+  const zc = document.getElementById("zoom");
+  let dragging = false;
+  zc.addEventListener("mousedown", e => dragging = true);
+  window.addEventListener("mouseup", () => dragging = false);
+  zc.addEventListener("mousemove", e => {
+    if (!dragging) return;
+    const p = store[state.img]; if (!p) return;
+    const r = zc.getBoundingClientRect();
+    state.zx = Math.max(0, Math.min(1, state.zx + e.movementX / r.width / state.zoom));
+    state.zy = Math.max(0, Math.min(1, state.zy + e.movementY / r.height / state.zoom));
+    drawZoom();
+  });
+  window.addEventListener("resize", draw);
+}
+
+(async function init() {
+  IMGS.forEach(n => {
+    const o = document.createElement("option");
+    o.value = n; o.textContent = n.replace("_", " ");
+    document.getElementById("image").appendChild(o);
+  });
+  bindEvents();
+  updateLabels();
+  const p = await loadData("sharp_edge");
+  getImage(p, draw);
+  // prefetch others
+  for (const n of IMGS.slice(1)) loadData(n);
+})();
+</script>
+</body>
+</html>

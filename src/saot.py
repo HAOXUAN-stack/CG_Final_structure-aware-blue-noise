@@ -35,6 +35,8 @@ class Config:
     lambda_dereg: float = 0.0
     dereg_bins: int = 12
     dereg_bandwidth_scale: float = 0.12
+    # Record point positions after every outer iteration (convergence animation).
+    record_frames: bool = False
     seed: int = 0
 
 
@@ -391,6 +393,9 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
     x = initial_points(rho, n, rng)
     w = np.zeros(n)
     history = []
+    frames = []
+    if config.record_frames:
+        frames.append(x.copy())
     weight_evaluations = 0
     final_weight_iterations = 0
 
@@ -505,6 +510,8 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
         x = trial
         history[-1]["position_step"] = step
         history[-1]["augmented_substep_value"] = value0
+        if config.record_frames:
+            frames.append(x.copy())
 
     runtime = time.perf_counter() - start_time
     labels, d2, transport, masses, bary = diagram.assign(x, w)
@@ -532,7 +539,8 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
     }
     return {"points": x, "weights": w, "labels": labels.reshape(rho.shape),
             "masses": masses, "barycenters": bary, "structure": structure,
-            "stats": stats, "history": history, "config": asdict(config)}
+            "stats": stats, "history": history, "config": asdict(config),
+            "frames": frames}
 
 
 def minimum_distance_stats(x: np.ndarray, shape: tuple[int, int]):
