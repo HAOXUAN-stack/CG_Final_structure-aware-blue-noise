@@ -48,10 +48,14 @@ def main(archive):
     # One strongly contoured image, one textured, one balanced:
     rows_sorted = sorted(rows, key=lambda r: -r[1])
     textured_sorted = sorted(rows, key=lambda r: -r[2])
-    picks = {rows_sorted[0][0], textured_sorted[0][0]}
-    for stem, strength, coherence, _ in rows_sorted:  # third: highest combined rank
-        picks.add(stem)
-        break
+    strength_rank = {r[0]: i for i, r in enumerate(rows_sorted)}
+    coherence_rank = {r[0]: i for i, r in enumerate(textured_sorted)}
+    picks = [rows_sorted[0][0], textured_sorted[0][0]]
+    combined = sorted(rows, key=lambda r: strength_rank[r[0]] + coherence_rank[r[0]])
+    for r in combined:
+        if r[0] not in picks:
+            picks.append(r[0])
+            break
     for stem, strength, coherence, img in rows:
         if stem in picks:
             img.save(OUT / f"{stem}.jpg", quality=92)
