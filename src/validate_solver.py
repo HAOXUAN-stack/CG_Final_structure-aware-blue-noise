@@ -4,8 +4,8 @@ import json
 import numpy as np
 import pandas as pd
 from saot import (Config, RasterPowerDiagram, PairAnisotropy, SoftCellEntropy,
-                  compute_structure, initial_points, cell_entropy, bilinear,
-                  _position_value, optimize_saot, normalize_density)
+                  DistanceEntropy, compute_structure, initial_points, cell_entropy,
+                  bilinear, _position_value, optimize_saot, normalize_density)
 from datasets import make_images
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,9 +76,34 @@ def soft_entropy_gradient_check():
             "passed": bool(rel < 1e-5)}
 
 
+def distance_entropy_gradient_check():
+    """De-regularizer gradient: d/dx of -H_d vs central finite differences."""
+    rng = np.random.default_rng(3)
+    n = 24
+    x = rng.random((n, 2)) * 50.0
+    de = DistanceEntropy(x, bins=12, bandwidth_scale=0.12)
+    lam = 2.0
+
+    def energy(xx):
+        return lam * (-de.value(xx))
+
+    eps = 1e-5
+    numeric = np.zeros_like(x)
+    for i in range(n):
+        for d in range(2):
+            xp, xm = x.copy(), x.copy()
+            xp[i, d] += eps
+            xm[i, d] -= eps
+            numeric[i, d] = (energy(xp) - energy(xm)) / (2 * eps)
+    analytic = lam * (-de.gradient(x))
+    rel = np.max(np.abs(numeric - analytic)) / max(np.max(np.abs(numeric)), 1e-12)
+    return {"relative_error": float(rel), "passed": bool(rel < 1e-4)}
+
+
 def main():
     checks = {"position_gradient": finite_difference_check(),
-              "soft_entropy_gradient": soft_entropy_gradient_check()}
+              "soft_entropy_gradient": soft_entropy_gradient_check(),
+              "distance_entropy_gradient": distance_entropy_gradient_check()}
     rho = np.ones((20, 20))
     a = optimize_saot(rho, Config(n_points=12, n_outer=2, seed=5), "wcs")
     b = optimize_saot(rho, Config(n_points=12, n_outer=2, seed=5), "wcs")
@@ -96,8 +121,10 @@ def main():
     # small discretization error; transport and pair terms match to roundoff.
     checks["position_gradient_passed"] = checks["position_gradient"]["relative_error"] < 5e-3
     checks["soft_entropy_gradient_passed"] = checks["soft_entropy_gradient"]["passed"]
+    checks["distance_entropy_gradient_passed"] = checks["distance_entropy_gradient"]["passed"]
     checks["all_core_checks_passed"] = bool(checks["position_gradient_passed"]
                                             and checks["soft_entropy_gradient_passed"]
+                                            and checks["distance_entropy_gradient_passed"]
                                             and checks["deterministic_repeat"]
                                             and checks["mass_conservation_absolute_error"] < 1e-8)
     with open(ROOT / "results" / "validation.json", "w") as f:

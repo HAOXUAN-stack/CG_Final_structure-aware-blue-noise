@@ -17,7 +17,8 @@ from datasets import make_images, save_images
 from metrics import reconstruction_metrics, point_periodogram, radial_spectrum
 
 ROOT = Path(__file__).resolve().parents[1]
-METHODS = ["wcs", "bnot", "aniso", "entropy", "full", "fixed_edge"]
+METHODS = ["wcs", "bnot", "aniso", "entropy", "full", "fixed_edge", "dr", "dr_full"]
+LAMBDA_DEREG = 2.0  # pilot-tuned; see results/uniform_metrics_soft.csv
 
 
 def run_main_task(task):
@@ -25,7 +26,7 @@ def run_main_task(task):
     image = make_images()[name]
     rho = normalize_density(image)
     cfg = Config(n_points=n_points, n_outer=n_outer, weight_maxiter=60,
-                 lambda_aniso=0.04, lambda_edge=0.005,
+                 lambda_aniso=0.04, lambda_edge=0.005, lambda_dereg=LAMBDA_DEREG,
                  aniso_strength=1.5, seed=seed, soft_entropy=soft)
     result = optimize_saot(rho, cfg, method)
     stats = result["stats"]
@@ -59,7 +60,8 @@ def run_uniform_task(task):
                  "transport_per_mass": np.nan, "capacity_rms_percent": np.nan,
                  "capacity_max_percent": np.nan}
     else:
-        cfg = Config(n_points=n_points, n_outer=n_outer, weight_maxiter=70, seed=seed)
+        cfg = Config(n_points=n_points, n_outer=n_outer, weight_maxiter=70, seed=seed,
+                     lambda_dereg=LAMBDA_DEREG)
         result = optimize_saot(rho, cfg, method)
         stats = result["stats"]
     stats.update(minimum_distance_stats(x=result["points"], shape=rho.shape))
@@ -121,10 +123,11 @@ def main():
         print(f"Saved {len(df)} main runs", flush=True)
     if args.mode in ("uniform", "all"):
         tasks = [(method, seed, 256, 20, 96)
-                 for method in ["random", "wcs", "bnot"] for seed in range(5)]
+                 for method in ["random", "wcs", "bnot", "dr", "dr_full"]
+                 for seed in range(5)]
         rows = parallel_map(run_uniform_task, tasks, args.workers)
         df = pd.DataFrame(rows).sort_values(["method", "seed"])
-        df.to_csv(ROOT / "results" / "uniform_metrics.csv", index=False)
+        df.to_csv(ROOT / "results" / f"uniform_metrics{args.out_suffix}.csv", index=False)
         print(f"Saved {len(df)} uniform runs", flush=True)
     print(f"Total elapsed: {time.time() - start:.1f} seconds", flush=True)
 

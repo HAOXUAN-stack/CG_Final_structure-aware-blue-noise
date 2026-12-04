@@ -28,6 +28,13 @@ class Config:
     # positional gradient and makes the fixed-edge ablation degenerate.
     soft_entropy: bool = False
     soft_temperature_scale: float = 0.15
+    # Variational de-regularizer (L2): entropy of the nearest-neighbor
+    # distance distribution. Minimizing -lambda_dereg * H_d maximizes the
+    # diversity of nearest-neighbor spacings, which penalizes near-lattice
+    # configurations while leaving the capacity constraints untouched.
+    lambda_dereg: float = 0.0
+    dereg_bins: int = 12
+    dereg_bandwidth_scale: float = 0.12
     seed: int = 0
 
 
@@ -278,8 +285,75 @@ class PairAnisotropy:
         return grad
 
 
+class DistanceEntropy:
+    """Entropy of the nearest-neighbor distance distribution (D1 de-regularizer).
+
+    Distances d_i to each sample's nearest neighbor are collected into a soft
+    Gaussian histogram q_k over bins mu_k; the de-regularizer contributes
+    -lambda_dereg * H_d to the energy, so minimizing the energy maximizes the
+    entropy of the spacing distribution. Crystalline configurations concentrate
+    d_i on one value (low H_d) and are penalized, while disordered blue-noise
+    states keep a broad spacing distribution. The term is active on constant
+    density and fully differentiable, so it works where the structure-driven
+    regularizers vanish (the L2 gap in the proposal).
+
+    Derivatives. With s_k = dH/dq_k = -(ln q_k / log K + H) (the cross-bin
+    normalization term collapses because sum_k q_k = 1):
+
+        dH/dd_i = sum_k s_k q_k * (-(d_i - mu_k) / sigma^2)
+
+    NN pairs are frozen within one position substep (same convention as
+    PairAnisotropy); distances are re-evaluated at line-search trials.
+    """
+
+    def __init__(self, x: np.ndarray, bins: int, bandwidth_scale: float):
+        n = len(x)
+        tree = cKDTree(x)
+        self.j = tree.query(x, k=2)[1][:, 1]
+        self.d = np.linalg.norm(x - x[self.j], axis=1)
+        dbar = max(float(np.mean(self.d)), 1e-6)
+        self.sigma = max(bandwidth_scale * dbar, 1e-6)
+        self.mu = np.linspace(0.5 * dbar, 2.5 * dbar, bins)
+        self.bins = bins
+        self.H, self.dH_dd = self._histogram(self.d)
+
+    def _histogram(self, d: np.ndarray):
+        z = (d[:, None] - self.mu[None, :]) / self.sigma  # n x K
+        kernels = np.exp(-0.5 * z ** 2)  # n x K per-point kernel weights
+        r = kernels.sum(axis=0)  # K
+        big_r = max(r.sum(), 1e-12)
+        q = r / big_r
+        safe_q = np.maximum(q, 1e-12)
+        h = float(-(q * np.log(safe_q)).sum() / np.log(self.bins))
+        s = -(np.log(safe_q) / np.log(self.bins) + h)  # K, dH/dq_k
+        # dH/dd_i = (1/R) sum_k s_k K_ik * (-(d_i - mu_k)/sigma^2).
+        # The q_k-normalization cross term vanishes because sum_k s_k q_k = 0.
+        per_point = kernels * s[None, :] * (-(d[:, None] - self.mu[None, :]) / self.sigma ** 2)
+        dH_dd = per_point.sum(axis=1) / big_r
+        return h, dH_dd
+
+    def value(self, x: np.ndarray) -> float:
+        """H_d at candidate positions with frozen bins, bandwidth, and pairs."""
+        d = np.linalg.norm(x - x[self.j], axis=1)
+        z = (d[:, None] - self.mu[None, :]) / self.sigma
+        r = np.exp(-0.5 * z ** 2).sum(axis=0)
+        q = r / max(r.sum(), 1e-12)
+        safe_q = np.maximum(q, 1e-12)
+        return float(-(q * np.log(safe_q)).sum() / np.log(self.bins))
+
+    def gradient(self, x: np.ndarray) -> np.ndarray:
+        """Gradient of H_d at the construction positions (dH_dd frozen)."""
+        d = np.maximum(np.linalg.norm(x - x[self.j], axis=1), 1e-12)
+        u = (x - x[self.j]) / d[:, None]  # dd_i/dx_i
+        grad = np.zeros_like(x)
+        idx = np.arange(len(x))
+        np.add.at(grad, idx, self.dH_dd[:, None] * u)
+        np.add.at(grad, self.j, -self.dH_dd[:, None] * u)
+        return grad
+
+
 def _position_value(x, masses, bary, target_m, pair, lam_a, lam_e, edge_scales, entropy,
-                    edge_weight_mode, structure, soft_ctx=None):
+                    edge_weight_mode, structure, soft_ctx=None, lam_d=0.0, de=None):
     transport = np.sum(masses * np.sum((x - bary) ** 2, axis=1)) / (2.0 * target_m)
     aniso = pair.value(x) if lam_a != 0 else 0.0
     if lam_e != 0:
@@ -297,13 +371,16 @@ def _position_value(x, masses, bary, target_m, pair, lam_a, lam_e, edge_scales, 
         edge = np.sum(edge_scales * a * cell_h)
     else:
         edge = 0.0
-    return transport + lam_a * aniso + lam_e * edge
+    # De-regularizer: minimizing -H_d maximizes spacing diversity.
+    dereg = lam_d * (-de.value(x)) if (lam_d != 0 and de is not None) else 0.0
+    return transport + lam_a * aniso + lam_e * edge + dereg
 
 
 def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
     """Optimize a point set.
 
-    method: 'wcs', 'bnot', 'aniso', 'entropy', 'full', or 'fixed_edge'.
+    method: 'wcs', 'bnot', 'aniso', 'entropy', 'full', 'fixed_edge',
+            'dr' (BNOT + de-regularizer), or 'dr_full' (all terms).
     """
     start_time = time.perf_counter()
     rng = np.random.default_rng(config.seed)
@@ -317,8 +394,9 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
     weight_evaluations = 0
     final_weight_iterations = 0
 
-    lam_a = config.lambda_aniso if method in ("aniso", "full", "fixed_edge") else 0.0
-    lam_e = config.lambda_edge if method in ("entropy", "full", "fixed_edge") else 0.0
+    lam_a = config.lambda_aniso if method in ("aniso", "full", "fixed_edge", "dr_full") else 0.0
+    lam_e = config.lambda_edge if method in ("entropy", "full", "fixed_edge", "dr_full") else 0.0
+    lam_d = config.lambda_dereg if method in ("dr", "dr_full") else 0.0
     adaptive = config.gradient_adaptive_edge and method != "fixed_edge"
     use_weights = method != "wcs"
 
@@ -361,6 +439,10 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
         if outer == config.n_outer:
             break
 
+        de = None
+        if lam_d != 0:
+            de = DistanceEntropy(x, config.dereg_bins, config.dereg_bandwidth_scale)
+
         rho_x = np.maximum(bilinear(rho, x), 1e-6)
         scales = np.sqrt(target_m / rho_x)
         theta_x = bilinear(structure.theta, x)
@@ -396,9 +478,12 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
                     hgx = bilinear(structure.grad_g_x, x)
                     hgy = bilinear(structure.grad_g_y, x)
                 grad += lam_e * edge_scales[:, None] * entropy[:, None] * np.column_stack((hgx, hgy))
+        if lam_d != 0:
+            grad += lam_d * (-de.gradient(x))
 
         value0 = _position_value(x, masses, bary, target_m, pair, lam_a, lam_e,
-                                 edge_scales, entropy, adaptive, structure, soft_ctx)
+                                 edge_scales, entropy, adaptive, structure, soft_ctx,
+                                 lam_d=lam_d, de=de)
         direction = -grad
         directional = float(np.sum(grad * direction))
         step = 1.0
@@ -408,7 +493,8 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
             trial[:, 0] = np.clip(trial[:, 0], 0.05, rho.shape[1] - 0.05)
             trial[:, 1] = np.clip(trial[:, 1], 0.05, rho.shape[0] - 0.05)
             value1 = _position_value(trial, masses, bary, target_m, pair, lam_a, lam_e,
-                                     edge_scales, entropy, adaptive, structure, soft_ctx)
+                                     edge_scales, entropy, adaptive, structure, soft_ctx,
+                                     lam_d=lam_d, de=de)
             if value1 <= value0 + 1e-4 * step * directional + 1e-12:
                 accepted = True
                 break
@@ -423,6 +509,9 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
     runtime = time.perf_counter() - start_time
     labels, d2, transport, masses, bary = diagram.assign(x, w)
     entropy = cell_entropy(labels, diagram.flat_rho, n, config.histogram_bins)
+    nn_d = cKDTree(x).query(x, k=2)[0][:, 1]
+    dbar = max(float(np.mean(nn_d)), 1e-6)
+    nn_h = DistanceEntropy(x, config.dereg_bins, config.dereg_bandwidth_scale).H
     stats = {
         "method": method,
         "seed": config.seed,
@@ -438,6 +527,8 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
         "capacity_max_percent": float(100 * np.max(np.abs(masses - target_m) / target_m)),
         "mean_cell_entropy": float(np.mean(entropy)),
         "mean_step": float(np.mean([h.get("position_step", 0.0) for h in history[:-1]])),
+        "nn_distance_entropy": float(nn_h),
+        "cv_nn_distance_direct": float(np.std(nn_d) / dbar),
     }
     return {"points": x, "weights": w, "labels": labels.reshape(rho.shape),
             "masses": masses, "barycenters": bary, "structure": structure,

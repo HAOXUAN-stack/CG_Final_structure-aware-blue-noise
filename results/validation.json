@@ -9,6 +9,10 @@
     "relative_error": 2.4731748549313732e-09,
     "passed": true
   },
+  "distance_entropy_gradient": {
+    "relative_error": 1.631150082401414e-09,
+    "passed": true
+  },
   "deterministic_repeat": true,
   "mass_conservation_absolute_error": 0.0,
   "main_run_count": 144,
@@ -16,5 +20,6 @@
   "main_raw_point_archives": 144,
   "position_gradient_passed": true,
   "soft_entropy_gradient_passed": true,
+  "distance_entropy_gradient_passed": true,
   "all_core_checks_passed": true
 }

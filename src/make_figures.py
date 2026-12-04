@@ -14,11 +14,11 @@ RES = ROOT / "results"
 FIG.mkdir(exist_ok=True)
 COLORS = {"wcs": "#8A9399", "bnot": "#315C72", "aniso": "#3D7A68",
           "entropy": "#A0713D", "full": "#8B4E5B", "fixed_edge": "#78658A",
-          "random": "#A1A1A1"}
+          "dr": "#5B8C5A", "dr_full": "#C75B39", "random": "#A1A1A1"}
 LABELS = {"wcs": "WCS", "bnot": "BNOT-Raster", "aniso": "SAOT-A",
           "entropy": "SAOT-E", "full": "SAOT-Full", "fixed_edge": "SAOT-FixedEdge",
-          "random": "Random"}
-METHODS = ["wcs", "bnot", "aniso", "entropy", "full", "fixed_edge"]
+          "dr": "SAOT-DR", "dr_full": "SAOT-DR-Full", "random": "Random"}
+METHODS = ["wcs", "bnot", "aniso", "entropy", "full", "fixed_edge", "dr", "dr_full"]
 
 
 def save(fig, name):
@@ -101,29 +101,34 @@ def statistical_tables(df):
     image_method = df.groupby(["image", "method"])[metrics].mean().reset_index()
     image_method.to_csv(RES / "image_method_summary.csv", index=False)
 
-    rows = []
-    wide = image_method.pivot(index="image", columns="method")
-    for metric in metrics:
-        a = wide[metric]["bnot"].values
-        b = wide[metric]["full"].values
-        diff = b - a
-        n = len(diff)
-        mean = diff.mean()
-        se = stats.tstd(diff) / np.sqrt(n)
-        ci = stats.t.ppf(0.975, n - 1) * se
-        ttest = stats.ttest_rel(b, a)
-        try:
-            wilcoxon = stats.wilcoxon(b, a).pvalue
-        except ValueError:
-            wilcoxon = np.nan
-        rows.append({"metric": metric, "bnot_mean": a.mean(), "full_mean": b.mean(),
-                     "paired_difference": mean,
-                     "relative_change_percent": 100 * mean / a.mean() if abs(a.mean()) > 1e-12 else np.nan,
-                     "ci95_low": mean - ci, "ci95_high": mean + ci,
-                     "paired_t_pvalue": ttest.pvalue, "wilcoxon_pvalue": wilcoxon,
-                     "images_compared": n})
-    paired = pd.DataFrame(rows)
+    def paired_table(method_b):
+        rows = []
+        wide = image_method.pivot(index="image", columns="method")
+        for metric in metrics:
+            a = wide[metric]["bnot"].values
+            b = wide[metric][method_b].values
+            diff = b - a
+            n = len(diff)
+            mean = diff.mean()
+            se = stats.tstd(diff) / np.sqrt(n)
+            ci = stats.t.ppf(0.975, n - 1) * se
+            ttest = stats.ttest_rel(b, a)
+            try:
+                wilcoxon = stats.wilcoxon(b, a).pvalue
+            except ValueError:
+                wilcoxon = np.nan
+            rows.append({"metric": metric, "bnot_mean": a.mean(), "full_mean": b.mean(),
+                         "paired_difference": mean,
+                         "relative_change_percent": 100 * mean / a.mean() if abs(a.mean()) > 1e-12 else np.nan,
+                         "ci95_low": mean - ci, "ci95_high": mean + ci,
+                         "paired_t_pvalue": ttest.pvalue, "wilcoxon_pvalue": wilcoxon,
+                         "images_compared": n})
+        return pd.DataFrame(rows)
+
+    paired = paired_table("full")
     paired.to_csv(RES / "paired_full_vs_bnot.csv", index=False)
+    if "dr_full" in df.method.unique():
+        paired_table("dr_full").to_csv(RES / "paired_drfull_vs_bnot.csv", index=False)
     return image_method, paired
 
 
@@ -148,14 +153,15 @@ def quantitative_figures(df, image_method, paired):
     metrics = ["alignment_error_degrees", "transport_per_mass", "normalized_min_distance", "reconstruction_ssim"]
     names = ["Alignment error", "Transport / mass", "Normalized min. distance", "Reconstruction SSIM"]
     means = df.groupby("method")[metrics].mean()
-    fig, axes = plt.subplots(1, 4, figsize=(14, 4.3))
-    show = ["aniso", "entropy", "full", "fixed_edge"]
+    fig, axes = plt.subplots(1, 4, figsize=(15, 4.3))
+    show = ["aniso", "entropy", "full", "fixed_edge", "dr_full"]
+    ticklabels = ["A", "E", "Full", "Fixed", "DR-F"]
     for ax, metric, name in zip(axes, metrics, names):
         base = means.loc["bnot", metric]
         vals = [100 * (means.loc[m, metric] - base) / base for m in show]
-        bars = ax.bar(range(4), vals, color=[COLORS[m] for m in show])
+        bars = ax.bar(range(len(show)), vals, color=[COLORS[m] for m in show])
         ax.axhline(0, color="#444444", lw=0.8)
-        ax.set_xticks(range(4)); ax.set_xticklabels(["A", "E", "Full", "Fixed"], fontsize=9)
+        ax.set_xticks(range(len(show))); ax.set_xticklabels(ticklabels, fontsize=9)
         ax.set_title(name, fontsize=11)
         ax.set_ylabel("Change vs BNOT-Raster (%)")
         for bar, val in zip(bars, vals):
@@ -234,8 +240,8 @@ def quantitative_figures(df, image_method, paired):
 
 
 def uniform_figures(df):
-    methods = ["random", "wcs", "bnot"]
-    fig, axes = plt.subplots(2, 3, figsize=(12, 7.5))
+    methods = ["random", "bnot", "dr", "dr_full"]
+    fig, axes = plt.subplots(2, 4, figsize=(15.5, 7.5))
     for j, method in enumerate(methods):
         runs = [np.load(RES / "uniform" / f"uniform_{method}_s{s}.npz") for s in range(5)]
         freq = runs[0]["frequency"]
@@ -250,22 +256,23 @@ def uniform_figures(df):
         mask = freq <= 64
         ax2.plot(freq[mask], radial[mask], color=COLORS[method], lw=1.8)
         ax2.set_xlabel("Radial frequency (cycles / image)")
-        ax2.set_ylabel("Normalized radial power")
+        if j == 0:
+            ax2.set_ylabel("Normalized radial power")
         ax2.set_ylim(bottom=0); ax2.grid(alpha=0.2)
         ax2.set_title("Five-seed radial spectrum")
-    fig.suptitle("Constant-density spectra: BNOT-Raster suppresses low frequencies without a full periodic solver", fontsize=14)
+    fig.suptitle("Constant-density spectra: the de-regularizer fights lattice order without a full periodic solver", fontsize=14)
     fig.tight_layout(rect=(0, 0, 1, 0.94)); save(fig, "uniform_spectra.png")
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.8))
+    fig, axes = plt.subplots(1, 4, figsize=(13.5, 3.8))
     for ax, method in zip(axes, methods):
         run = np.load(RES / "uniform" / f"uniform_{method}_s1.npz")
         ax.scatter(run["points"][:, 0], run["points"][:, 1], s=5, c=COLORS[method])
         ax.set_xlim(0, 96); ax.set_ylim(0, 96); ax.set_aspect("equal")
         ax.set_xticks([]); ax.set_yticks([])
         row = df[(df.method == method) & (df.seed == 1)].iloc[0]
-        ax.set_title(f"{LABELS[method]}\nNormalized min. distance = {row.normalized_min_distance:.3f}")
+        ax.set_title(f"{LABELS[method]}\nNorm. min. dist = {row.normalized_min_distance:.3f}")
     fig.suptitle("Uniform point distributions (256 points, seed 1)", fontsize=14)
-    fig.tight_layout(rect=(0, 0, 1, 0.88)); save(fig, "uniform_point_sets.png")
+    fig.tight_layout(rect=(0, 0, 1, 0.86)); save(fig, "uniform_point_sets.png")
 
 
 def sensitivity_figures():
@@ -277,7 +284,8 @@ def sensitivity_figures():
                ("transport_per_mass", "Transport / mass (pixels²)"),
                ("normalized_min_distance", "Normalized minimum distance")]
     for sweep, xlabel in [("anisotropy", "Anisotropy weight λa"),
-                          ("entropy", "Entropy weight λe")]:
+                          ("entropy", "Entropy weight λe"),
+                          ("dereg", "De-regularization weight λd")]:
         sub = df[df.sweep_type == sweep]
         fig, axes = plt.subplots(1, 3, figsize=(13, 4.2))
         for ax, (metric, ylabel) in zip(axes, metrics):
@@ -296,8 +304,13 @@ def sensitivity_figures():
 
 
 def main():
-    df = pd.read_csv(RES / "main_metrics.csv")
-    uniform = pd.read_csv(RES / "uniform_metrics.csv")
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--suffix", default="",
+                        help="suffix of the metrics CSVs to read (e.g. '_soft')")
+    args = parser.parse_args()
+    df = pd.read_csv(RES / f"main_metrics{args.suffix}.csv")
+    uniform = pd.read_csv(RES / f"uniform_metrics{args.suffix}.csv")
     image_method, paired = statistical_tables(df)
     qualitative_figures()
     quantitative_figures(df, image_method, paired)
