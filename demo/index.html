@@ -1,322 +1,763 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Structure-Aware OT Blue Noise — Interactive Slider Demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f4f4">
+<title>结构感知最优传输蓝噪声 · 交互 Demo</title>
 <style>
-  :root { --bg:#f5f6f7; --panel:#ffffff; --ink:#202426; --accent:#315C72; --line:#d9dde0; }
+  :root {
+    --primitive-paper: oklch(0.957 0 0);
+    --primitive-surface: oklch(1 0 0);
+    --primitive-ink: oklch(0 0 0);
+    --primitive-muted: oklch(0.42 0 0);
+    --primitive-line: oklch(0.86 0 0);
+    --primitive-accent: oklch(0.546 0.215 262.9);
+    --page-bg: var(--primitive-paper);
+    --panel-bg: var(--primitive-surface);
+    --text-main: var(--primitive-ink);
+    --text-secondary: var(--primitive-muted);
+    --border-default: var(--primitive-line);
+    --action-accent: var(--primitive-accent);
+    --font-sans: "Helvetica Neue", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-         background:var(--bg); color:var(--ink); }
-  header { background:var(--accent); color:#fff; padding:14px 22px; }
-  header h1 { margin:0; font-size:19px; font-weight:600; }
-  header p { margin:4px 0 0; font-size:12.5px; opacity:.85; }
-  .wrap { display:flex; gap:16px; padding:16px 22px; max-width:1280px; margin:0 auto; }
-  .canvas-col { flex:1 1 auto; min-width:0; }
-  .panel { width:320px; flex:0 0 320px; background:var(--panel); border:1px solid var(--line);
-           border-radius:10px; padding:14px 16px; align-self:flex-start; }
-  canvas { width:100%; background:#fff; border:1px solid var(--line); border-radius:8px;
-           display:block; cursor:crosshair; }
-  .row { margin:10px 0 2px; }
-  .row label { display:flex; justify-content:space-between; font-size:13px; margin-bottom:2px; }
-  .row label .val { font-family:Consolas,monospace; color:var(--accent); }
-  input[type=range] { width:100%; accent-color:var(--accent); }
-  select, button { width:100%; padding:7px 9px; font-size:13.5px; border:1px solid var(--line);
-                   border-radius:7px; background:#fff; margin-top:6px; }
-  button { cursor:pointer; background:var(--accent); color:#fff; border:none; }
-  button.secondary { background:#fff; color:var(--ink); border:1px solid var(--line); }
-  .group { border-top:1px dashed var(--line); margin-top:12px; padding-top:6px; }
-  .group h3 { margin:6px 0 4px; font-size:13px; color:#556; }
-  .hint { font-size:11.5px; color:#778; margin-top:8px; line-height:1.5; }
-  .zoombox { margin-top:12px; }
-  .zoombox canvas { cursor:move; }
-  footer { text-align:center; font-size:11.5px; color:#889; padding:10px 0 20px; }
+  html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--page-bg);
+    color: var(--text-main);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  button, select, input { font: inherit; }
+  button, select { min-height: 44px; }
+  button, a, select, input { -webkit-tap-highlight-color: transparent; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .45; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--action-accent); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .page {
+    width: 100%;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+  .site-header { border-bottom: 1px solid var(--text-main); background: var(--page-bg); }
+  .header-inner { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding-block: 12px; }
+  .brand { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; font-family: var(--font-mono); font-size: 14px; font-weight: 700; letter-spacing: .04em; }
+  .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+  .nav a { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; font-size: 14px; border-bottom: 1px solid transparent; }
+  .nav a:hover { border-bottom-color: currentColor; }
+  .intro { display: grid; gap: 24px; padding-block: 40px 32px; }
+  .eyebrow { margin: 0 0 16px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { max-width: 850px; margin: 0; font-size: clamp(30px, 5vw, 64px); font-weight: 500; line-height: 1.08; letter-spacing: -.035em; }
+  h1 span { display: block; margin-top: 12px; font-family: var(--font-mono); font-size: clamp(12px, 1.6vw, 20px); font-weight: 400; line-height: 1.45; letter-spacing: 0; }
+  .intro-copy { max-width: 580px; margin: 0; font-size: 16px; line-height: 1.75; }
+  .intro-meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 20px; font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
+  .workspace { border-top: 1px solid var(--text-main); border-bottom: 1px solid var(--text-main); background: var(--panel-bg); }
+  .workspace-grid { display: grid; grid-template-areas: "controls" "visual"; }
+  .controls { grid-area: controls; padding-block: 24px; }
+  .visual { grid-area: visual; min-width: 0; padding-block: 24px; border-top: 1px solid var(--border-default); }
+  .section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
+  h2, h3, p { overflow-wrap: break-word; }
+  h2 { margin: 0; font-size: 24px; font-weight: 500; line-height: 1.3; letter-spacing: -.02em; }
+  h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+  .section-note { margin: 0; color: var(--text-secondary); font-size: 14px; }
+  .control-section { padding-block: 20px; border-bottom: 1px solid var(--border-default); }
+  .control-section:first-child { padding-top: 0; }
+  .control-section:last-child { border-bottom: 0; padding-bottom: 0; }
+  .control-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .control-index { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
+  .field-label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; }
+  select {
+    width: 100%;
+    padding: 8px 36px 8px 12px;
+    border: 1px solid var(--text-main);
+    border-radius: 0;
+    background: var(--panel-bg);
+    color: var(--text-main);
+  }
+  .preset-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .preset-button, .mode-button, .action-button, .step-button {
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--text-main);
+    border-radius: 0;
+    background: var(--panel-bg);
+    color: var(--text-main);
+    font-size: 14px;
+    text-align: left;
+    transition: transform 160ms ease-out, background-color 160ms ease-out, color 160ms ease-out;
+  }
+  .preset-button:hover, .mode-button:hover, .action-button:hover, .step-button:hover { transform: translateY(-1px); }
+  .preset-button:active, .mode-button:active, .action-button:active, .step-button:active { transform: translateY(0); }
+  .preset-button[aria-pressed="true"], .mode-button[aria-pressed="true"] { background: var(--text-main); color: var(--panel-bg); }
+  .preset-button small { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 12px; opacity: .72; }
+  .slider-row { margin-top: 16px; }
+  .slider-row:first-of-type { margin-top: 0; }
+  .slider-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .slider-value { font-family: var(--font-mono); font-size: 14px; font-weight: 600; }
+  input[type="range"] { width: 100%; height: 44px; margin: 0; accent-color: var(--action-accent); cursor: pointer; }
+  .range-ends { display: flex; justify-content: space-between; margin-top: -6px; color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; }
+  .match-readout { margin-top: 16px; padding: 12px 0; border-top: 1px dashed var(--border-default); border-bottom: 1px dashed var(--border-default); font-size: 14px; }
+  .match-readout strong { display: block; margin-bottom: 4px; font-weight: 600; }
+  .match-readout span { font-family: var(--font-mono); font-size: 12px; }
+  .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mode-button { text-align: center; }
+  .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+  .action-button { text-align: center; }
+  .action-button.primary { background: var(--text-main); color: var(--panel-bg); }
+  .microcopy { margin: 12px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
+  .compare-grid, .zoom-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+  figure { min-width: 0; margin: 0; }
+  figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; min-height: 48px; padding-bottom: 8px; }
+  .figure-title { font-size: 14px; font-weight: 600; }
+  .figure-meta { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
+  canvas {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    border: 1px solid var(--border-default);
+    background: var(--panel-bg);
+  }
+  .sample-canvas { cursor: crosshair; touch-action: manipulation; }
+  .zoom-canvas { cursor: grab; touch-action: none; }
+  .zoom-canvas:active { cursor: grabbing; }
+  .zoom-section { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border-default); }
+  .zoom-status { font-family: var(--font-mono); font-size: 12px; }
+  .data-error { margin: 16px 0; padding: 16px; border: 1px solid var(--text-main); background: var(--panel-bg); }
+  .live-status { min-height: 24px; margin: 16px 0 0; font-size: 14px; color: var(--text-secondary); }
+  .script-section { padding-block: 48px; }
+  .script-intro { display: grid; gap: 16px; margin-bottom: 28px; }
+  .script-intro p { max-width: 680px; margin: 0; }
+  .timeline { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--text-main); }
+  .timeline-item { display: grid; gap: 12px; padding-block: 24px; border-bottom: 1px solid var(--border-default); }
+  .timeline-time { font-family: var(--font-mono); font-size: 14px; font-weight: 600; }
+  .timeline-copy h3 { margin-bottom: 8px; }
+  .timeline-copy p { max-width: 760px; margin: 0; color: var(--text-secondary); font-size: 14px; }
+  .step-button { align-self: start; white-space: nowrap; }
+  .method-notes { display: grid; gap: 24px; padding-block: 32px 48px; }
+  .method-notes p { max-width: 720px; margin: 8px 0 0; font-size: 14px; }
+  .formula { font-family: var(--font-mono); font-size: 14px; overflow-x: auto; }
+  footer { border-top: 1px solid var(--text-main); }
+  .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-block: 24px max(24px, env(safe-area-inset-bottom)); font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
+  @media (min-width: 600px) {
+    .page { padding-left: max(24px, env(safe-area-inset-left)); padding-right: max(24px, env(safe-area-inset-right)); }
+    .compare-grid, .zoom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .preset-grid { grid-template-columns: 1fr 1fr; }
+    .timeline-item { grid-template-columns: 92px minmax(0, 1fr) auto; gap: 20px; }
+    .method-notes { grid-template-columns: 1fr 1fr; }
+  }
+  @media (min-width: 1024px) {
+    .page { padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); }
+    .intro { grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr); align-items: end; padding-block: 56px 40px; }
+    .workspace-grid { grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: "visual controls"; }
+    .controls { padding: 28px 0 28px 28px; }
+    .visual { padding: 28px 28px 28px 0; border-top: 0; border-right: 1px solid var(--border-default); }
+    .script-intro { grid-template-columns: 1fr 1fr; align-items: end; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: .01ms !important; }
+  }
 </style>
 </head>
-<body>
-<header>
-  <h1>Structure-Aware Optimal-Transport Blue Noise — Interactive Demo</h1>
-  <p>Capacity constraints stay exact; regularizers act only on the position substep (block-coordinate). Drag the sliders to switch between precomputed sampling results; click the image to set the magnifier center.</p>
+<body id="top">
+<header class="site-header">
+  <div class="page header-inner">
+    <a class="brand" href="#top" aria-label="返回页面顶部">SAOT / CS460</a>
+    <nav class="nav" aria-label="页面导航">
+      <a href="#demo">交互 Demo</a>
+      <a href="#script">五分钟演示脚本</a>
+      <a href="#method">方法口径</a>
+    </nav>
+  </div>
 </header>
 
-<div class="wrap">
-  <div class="canvas-col">
-    <canvas id="main" width="640" height="640"></canvas>
-    <div class="zoombox">
-      <h3 style="font-size:13px;color:#556;margin:4px 0 4px;">Magnifier (4×, drag to pan)</h3>
-      <canvas id="zoom" width="640" height="320"></canvas>
+<main class="page">
+  <section class="intro" aria-labelledby="page-title">
+    <div>
+      <p class="eyebrow">Interactive study · Offline edition</p>
+      <h1 id="page-title">结构感知蓝噪声采样<span>Structure-Aware Optimal-Transport Blue Noise</span></h1>
     </div>
-  </div>
-
-  <div class="panel">
-    <div class="row">
-      <label>Input image</label>
-      <select id="image"></select>
+    <div>
+      <p class="intro-copy">在严格容量约束下，对照各向同性 BNOT 与结构感知 SAOT。切换预计算点集，观察采样点如何沿图像边缘与纹理形成有方向的笔画。</p>
+      <div class="intro-meta"><span>36 组离线结果</span><span>120 点 / 组</span><span>无需服务器</span></div>
     </div>
+  </section>
 
-    <div class="group">
-      <h3>Method presets</h3>
-      <select id="preset">
-        <option value="bnot">BNOT-Raster (isotropic baseline)</option>
-        <option value="full">SAOT-Full (ours)</option>
-        <option value="custom">Manual regularizer control</option>
-      </select>
-    </div>
+  <section class="workspace" id="demo" aria-labelledby="demo-title">
+    <div class="workspace-grid">
+      <aside class="controls" aria-label="演示控制面板">
+        <div class="control-section">
+          <div class="control-title"><h3>输入图像</h3><span class="control-index">INPUT</span></div>
+          <label class="field-label" for="imageSelect">选择灰度密度场</label>
+          <select id="imageSelect">
+            <option value="sharp_edge">Sharp edge · 锐利边缘</option>
+            <option value="diagonal_bands">Diagonal bands · 对角纹理</option>
+            <option value="camera">Camera · 自然图像</option>
+          </select>
+        </div>
 
-    <div class="group">
-      <h3>Regularizer weights (snap to precomputed values)</h3>
-      <div class="row">
-        <label>λ<sub>a</sub> anisotropy <span class="val" id="laVal">0.04</span></label>
-        <input type="range" id="la" min="0" max="4" value="1">
+        <div class="control-section">
+          <div class="control-title"><h3>方法预设</h3><span class="control-index">01</span></div>
+          <div class="preset-grid" role="group" aria-label="方法预设">
+            <button class="preset-button" type="button" data-preset="bnot" aria-pressed="false">BNOT-Raster<small>各向同性基线</small></button>
+            <button class="preset-button" type="button" data-preset="full" aria-pressed="true">SAOT-Full<small>结构感知，ours</small></button>
+            <button class="preset-button" type="button" data-preset="dr" aria-pressed="false">SAOT-DR<small>加入去规则化</small></button>
+            <button class="preset-button" type="button" data-preset="custom" aria-pressed="false">手动调参<small>吸附最近点集</small></button>
+          </div>
+        </div>
+
+        <div class="control-section">
+          <div class="control-title"><h3>正则项权重</h3><span class="control-index">02</span></div>
+          <div class="slider-row">
+            <label class="slider-label" for="lambdaA"><span>λ<sub>a</sub> · 各向异性</span><span class="slider-value" id="lambdaAValue">0.04</span></label>
+            <input id="lambdaA" type="range" min="0" max="4" step="1" value="2">
+            <div class="range-ends"><span>0</span><span>0.16</span></div>
+          </div>
+          <div class="slider-row">
+            <label class="slider-label" for="lambdaE"><span>λ<sub>e</sub> · 边缘熵</span><span class="slider-value" id="lambdaEValue">0.005</span></label>
+            <input id="lambdaE" type="range" min="0" max="4" step="1" value="2">
+            <div class="range-ends"><span>0</span><span>0.02</span></div>
+          </div>
+          <div class="slider-row">
+            <label class="slider-label" for="lambdaD"><span>λ<sub>d</sub> · 去规则化</span><span class="slider-value" id="lambdaDValue">0</span></label>
+            <input id="lambdaD" type="range" min="0" max="4" step="1" value="0">
+            <div class="range-ends"><span>0</span><span>64</span></div>
+          </div>
+          <div class="match-readout" aria-live="polite">
+            <strong>实际渲染的预计算组合</strong>
+            <span id="matchedWeights">λa=0.04 · λe=0.005 · λd=0</span>
+          </div>
+        </div>
+
+        <div class="control-section">
+          <div class="control-title"><h3>点 / 笔画渲染</h3><span class="control-index">03</span></div>
+          <div class="mode-grid" role="group" aria-label="渲染模式">
+            <button class="mode-button" type="button" data-mode="dots" aria-pressed="false">采样点</button>
+            <button class="mode-button" type="button" data-mode="strokes" aria-pressed="true">朝向笔画</button>
+          </div>
+          <div class="slider-row">
+            <label class="slider-label" for="pointSize"><span>点径 / 笔宽</span><span class="slider-value" id="pointSizeValue">2.6</span></label>
+            <input id="pointSize" type="range" min="1" max="5" step="0.2" value="2.6">
+          </div>
+          <div class="slider-row">
+            <label class="slider-label" for="strokeLength"><span>笔画长度</span><span class="slider-value" id="strokeLengthValue">1.0×</span></label>
+            <input id="strokeLength" type="range" min="0" max="2.5" step="0.1" value="1">
+          </div>
+          <p class="microcopy">笔画方向来自结构张量，长度随局部相干度增加；浏览器端不重算采样。</p>
+        </div>
+
+        <div class="control-section">
+          <div class="control-title"><h3>观察视图</h3><span class="control-index">04</span></div>
+          <div class="action-row">
+            <button class="action-button primary" id="zoomToggle" type="button" aria-pressed="true">4× 放大镜：开</button>
+            <button class="action-button" id="resetView" type="button">重置中心</button>
+          </div>
+          <p class="microcopy">点击任一主图设定中心；拖动放大镜平移。键盘方向键也可移动观察区域。</p>
+        </div>
+      </aside>
+
+      <div class="visual">
+        <div class="section-heading">
+          <div><p class="eyebrow">Side-by-side evidence</p><h2 id="demo-title">采样对照</h2></div>
+          <p class="section-note">左侧固定基线 · 右侧当前方法</p>
+        </div>
+        <div class="data-error" id="dataError" role="alert" hidden>未找到本地演示数据。请确认 <span class="mono">demo_data.js</span> 与本文件位于同一目录，并重新运行数据导出命令。</div>
+        <div class="compare-grid">
+          <figure>
+            <figcaption><span class="figure-title">BNOT-Raster</span><span class="figure-meta">BASELINE</span></figcaption>
+            <canvas class="sample-canvas" id="baselineCanvas" width="560" height="560" tabindex="0" role="img" aria-label="BNOT 基线采样图，点击设置放大镜中心"></canvas>
+          </figure>
+          <figure>
+            <figcaption><span class="figure-title" id="currentMethod">SAOT-Full</span><span class="figure-meta" id="currentMode">STROKES</span></figcaption>
+            <canvas class="sample-canvas" id="currentCanvas" width="560" height="560" tabindex="0" role="img" aria-label="当前方法采样图，点击设置放大镜中心"></canvas>
+          </figure>
+        </div>
+        <p class="live-status" id="liveStatus" role="status" aria-live="polite">正在载入本地预计算数据…</p>
+
+        <div class="zoom-section" id="zoomSection">
+          <div class="section-heading">
+            <div><p class="eyebrow">Same center · Same scale</p><h2>4× 边缘细节</h2></div>
+            <p class="zoom-status" id="zoomCoordinates">CENTER 0.500 / 0.500</p>
+          </div>
+          <div class="zoom-grid" id="zoomGrid">
+            <figure>
+              <figcaption><span class="figure-title">BNOT · 4×</span><span class="figure-meta">DRAG TO PAN</span></figcaption>
+              <canvas class="zoom-canvas" id="baselineZoom" width="560" height="560" tabindex="0" role="img" aria-label="BNOT 四倍放大图，拖动平移"></canvas>
+            </figure>
+            <figure>
+              <figcaption><span class="figure-title" id="currentZoomMethod">SAOT-Full · 4×</span><span class="figure-meta">DRAG TO PAN</span></figcaption>
+              <canvas class="zoom-canvas" id="currentZoom" width="560" height="560" tabindex="0" role="img" aria-label="当前方法四倍放大图，拖动平移"></canvas>
+            </figure>
+          </div>
+        </div>
       </div>
-      <div class="row">
-        <label>λ<sub>e</sub> edge entropy <span class="val" id="leVal">0.005</span></label>
-        <input type="range" id="le" min="0" max="4" value="1">
-      </div>
-      <div class="row">
-        <label>λ<sub>d</sub> de-regularization <span class="val" id="ldVal">0</span></label>
-        <input type="range" id="ld" min="0" max="4" value="0">
-      </div>
     </div>
+  </section>
 
-    <div class="group">
-      <h3>Rendering</h3>
-      <div class="row">
-        <label>Point size <span class="val" id="psVal">2.6</span></label>
-        <input type="range" id="ps" min="1" max="6" step="0.2" value="2.6">
-      </div>
-      <div class="row">
-        <label>Stroke length <span class="val" id="slVal">1.0</span></label>
-        <input type="range" id="sl" min="0" max="2.5" step="0.1" value="1">
-      </div>
-      <select id="renderMode">
-        <option value="dots">Dots</option>
-        <option value="strokes">Oriented strokes (coherence-controlled length)</option>
-      </select>
-      <button id="toggleZoom">Magnifier: on</button>
-      <button class="secondary" id="resetView">Reset view</button>
+  <section class="script-section" id="script" aria-labelledby="script-title">
+    <div class="script-intro">
+      <div><p class="eyebrow">Five-minute presentation</p><h2 id="script-title">五分钟，把算法讲清楚</h2></div>
+      <p>按“基线问题 → 结构方向 → 权重作用 → 去规则化 → 边缘证据”推进。点击每一步的按钮，可直接把主视图切到对应状态。</p>
     </div>
+    <ol class="timeline">
+      <li class="timeline-item">
+        <span class="timeline-time">0:00–0:40</span>
+        <div class="timeline-copy"><h3>先立基线：点分布均匀，但没有方向</h3><p>展示 Sharp edge 上的 BNOT 点集。强调硬容量约束保证密度重建，但各向同性能量并不主动理解图像结构。</p></div>
+        <button class="step-button" type="button" data-step="0">应用此状态</button>
+      </li>
+      <li class="timeline-item">
+        <span class="timeline-time">0:40–1:35</span>
+        <div class="timeline-copy"><h3>切换到 SAOT：让点长出方向感</h3><p>右侧改为 SAOT-Full 与朝向笔画。说明结构张量自动给出局部切向和相干度，各向异性正则嵌入位置子步。</p></div>
+        <button class="step-button" type="button" data-step="1">应用此状态</button>
+      </li>
+      <li class="timeline-item">
+        <span class="timeline-time">1:35–2:30</span>
+        <div class="timeline-copy"><h3>推动 λa：结构对齐不是手工方向场</h3><p>将各向异性权重提高到 0.16，观察方向笔画沿结构组织。随后可手动调整 λe，说明边缘熵在锐利密度变化附近纯化 Power Cell。</p></div>
+        <button class="step-button" type="button" data-step="2">应用此状态</button>
+      </li>
+      <li class="timeline-item">
+        <span class="timeline-time">2:30–3:30</span>
+        <div class="timeline-copy"><h3>加入 λd：在变分框架内去规则化</h3><p>切换 SAOT-DR，λd=32。最近邻距离分布熵抑制伪规则晶格，同时 W 步仍保持硬容量约束，不用外部启发式抖动。</p></div>
+        <button class="step-button" type="button" data-step="3">应用此状态</button>
+      </li>
+      <li class="timeline-item">
+        <span class="timeline-time">3:30–5:00</span>
+        <div class="timeline-copy"><h3>放大镜收束证据，再交代边界</h3><p>在边缘两侧点击并拖动，对比相同中心、相同倍率下的点与笔画。最后用“三项正则只更新 X，容量由 W 步负责”总结，并说明结果是离线预计算。</p></div>
+        <button class="step-button" type="button" data-step="4">应用此状态</button>
+      </li>
+    </ol>
+  </section>
 
-    <div class="hint">
-      Variants: sliders snap to weight combinations precomputed offline for each image (all solving happens in Python; the browser only renders).
-      Sweep λ<sub>a</sub> 0→0.16 to watch points align into strokes along the structure;
-      increasing λ<sub>d</sub> diversifies nearest-neighbor spacings (de-regularization).
-    </div>
-  </div>
-</div>
-<footer>CS460 Final Project · Structure-Aware Optimal-Transport Blue Noise Sampling · precomputed point sets + pure front-end canvas</footer>
+  <section class="method-notes" id="method" aria-label="方法口径">
+    <div><p class="eyebrow">Energy</p><h3>只正则化位置，不软化容量</h3><p class="formula">E = E<sub>OT</sub> + λ<sub>a</sub>R<sub>aniso</sub> + λ<sub>e</sub>R<sub>edge</sub> + λ<sub>d</sub>R<sub>dr</sub></p></div>
+    <div><p class="eyebrow">Runtime</p><h3>纯渲染，不伪装实时求解</h3><p>所有采样结果由 Python 求解器离线生成。页面通过本地脚本读取数据，无网络请求；直接双击本文件即可运行，也可以部署为静态页面。</p></div>
+  </section>
+</main>
 
+<footer>
+  <div class="page footer-inner"><span>CS460 FINAL PROJECT · SAOT</span><span>LOCAL DATA · CANVAS RENDERER</span></div>
+</footer>
+
+<script src="./demo_data.js"></script>
 <script>
-const LA = [0, 0.02, 0.04, 0.08, 0.16];
-const LE = [0, 0.002, 0.005, 0.01, 0.02];
-const LD = [0, 8, 16, 32, 64];
-const IMGS = ["sharp_edge", "diagonal_bands", "camera"];
-const store = {};   // name -> payload
-const state = { img:"sharp_edge", variant:null, zoomOn:true, zx:0.5, zy:0.5, zoom:4 };
+(() => {
+  "use strict";
 
-function loadData(name) {
-  return fetch("data_" + name + ".json").then(r => r.json()).then(p => { store[name] = p; return p; });
-}
+  const LA = [0, 0.02, 0.04, 0.08, 0.16];
+  const LE = [0, 0.002, 0.005, 0.01, 0.02];
+  const LD = [0, 8, 16, 32, 64];
+  let DATA = null;
+  const $ = id => document.getElementById(id);
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const closeTo = (a, b) => Math.abs(a - b) < 1e-8;
+  const state = {
+    image: "sharp_edge",
+    preset: "full",
+    la: 2,
+    le: 2,
+    ld: 0,
+    pointSize: 2.6,
+    strokeLength: 1,
+    renderMode: "strokes",
+    zoomOn: true,
+    zx: 0.5,
+    zy: 0.5,
+    zoom: 4,
+    current: null
+  };
+  const imageCache = {};
+  const methodNames = { bnot: "BNOT-Raster", full: "SAOT-Full", dr: "SAOT-DR", custom: "Manual · Snapped" };
 
-function snap(v, grid) {
-  let best = 0, bd = Infinity;
-  grid.forEach((g, i) => { const d = Math.abs(g - v); if (d < bd) { bd = d; best = i; } });
-  return best;
-}
-
-function currentVariant() {
-  const p = store[state.img];
-  if (!p) return null;
-  const preset = document.getElementById("preset").value;
-  if (preset === "bnot") return p.variants.find(v => v.label === "bnot");
-  if (preset === "full") {
-    return p.variants.find(v => v.lambda_aniso === 0.04 && v.lambda_edge === 0.005 && v.lambda_dereg === 0);
+  function payload() {
+    return DATA ? DATA[state.image] : null;
   }
-  const ia = snap(+document.getElementById("la").value ? LA[+document.getElementById("la").value] : 0, LA);
-  const la = LA[+document.getElementById("la").value];
-  const le = LE[+document.getElementById("le").value];
-  const ld = LD[+document.getElementById("ld").value];
-  // nearest precomputed combination: exact la+le match with closest ld, etc.
-  let best = null, bs = Infinity;
-  for (const v of p.variants) {
-    if (v.label === "bnot") continue;
-    const s = Math.abs(v.lambda_aniso - la) * 3 + Math.abs(v.lambda_edge - le) * 3 + Math.abs(v.lambda_dereg - ld);
-    if (s < bs) { bs = s; best = v; }
+
+  function baseline() {
+    const p = payload();
+    return p ? p.variants.find(v => v.label === "bnot") : null;
   }
-  return best;
-}
 
-function draw() {
-  const p = store[state.img];
-  if (!p) return;
-  const v = currentVariant();
-  state.variant = v;
-  const main = document.getElementById("main");
-  const ctx = main.getContext("2d");
-  const scale = main.width / p.width;
-  ctx.clearRect(0, 0, main.width, main.height);
-  const img = new Image();
-  // image drawn synchronously via data URL cache
-  drawNow(img, v, ctx, scale, p);
-}
+  function exactVariant(la, le, ld) {
+    const p = payload();
+    if (!p) return null;
+    return p.variants.find(v =>
+      closeTo(v.lambda_aniso, la) && closeTo(v.lambda_edge, le) && closeTo(v.lambda_dereg, ld)
+    ) || null;
+  }
 
-const imgCache = {};
-function getImage(p, cb) {
-  if (imgCache[p.image_png]) { cb(imgCache[p.image_png]); return; }
-  const im = new Image();
-  im.onload = () => { imgCache[p.image_png] = im; cb(im); };
-  im.src = p.image_png;
-}
-
-let pendingImg = null;
-function drawNow() {
-  const p = store[state.img];
-  const main = document.getElementById("main");
-  const ctx = main.getContext("2d");
-  const scale = main.width / p.width;
-  const v = currentVariant();
-  const im = imgCache[p.image_png];
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, main.width, main.height);
-  if (im) ctx.drawImage(im, 0, 0, main.width, main.height);
-  if (!v) return;
-  const ps = +document.getElementById("ps").value;
-  const mode = document.getElementById("renderMode").value;
-  const sl = +document.getElementById("sl").value;
-  ctx.save();
-  if (mode === "dots") {
-    ctx.fillStyle = "rgba(26,30,33,0.92)";
-    for (const [x, y] of v.points) {
-      ctx.beginPath();
-      ctx.arc(x * scale, y * scale, ps * scale / 2, 0, 7);
-      ctx.fill();
+  function nearestVariant() {
+    const p = payload();
+    if (!p) return null;
+    const target = [LA[state.la], LE[state.le], LD[state.ld]];
+    if (target.every(v => v === 0)) return baseline();
+    let best = null;
+    let bestScore = Infinity;
+    for (const variant of p.variants) {
+      if (variant.label === "bnot") continue;
+      const ia = LA.findIndex(v => closeTo(v, variant.lambda_aniso));
+      const ie = LE.findIndex(v => closeTo(v, variant.lambda_edge));
+      const id = LD.findIndex(v => closeTo(v, variant.lambda_dereg));
+      const score = Math.abs(ia - state.la) + Math.abs(ie - state.le) + Math.abs(id - state.ld);
+      if (score < bestScore) {
+        best = variant;
+        bestScore = score;
+      }
     }
-  } else {
-    ctx.strokeStyle = "rgba(26,30,33,0.85)";
-    ctx.lineWidth = Math.max(1, ps * scale / 3);
-    ctx.lineCap = "round";
-    for (let i = 0; i < v.points.length; i++) {
-      const [x, y] = v.points[i];
-      const c = v.coherence[i];
-      const len = sl * (0.45 + 0.75 * c) * 6 * scale;  // ~median NN spacing scale
-      const dx = Math.cos(v.theta[i]) * len / 2, dy = Math.sin(v.theta[i]) * len / 2;
-      ctx.beginPath();
-      ctx.moveTo(x * scale - dx, y * scale - dy);
-      ctx.lineTo(x * scale + dx, y * scale + dy);
-      ctx.stroke();
+    return best;
+  }
+
+  function currentVariant() {
+    if (state.preset === "bnot") return baseline();
+    if (state.preset === "full") return exactVariant(0.04, 0.005, 0) || nearestVariant();
+    if (state.preset === "dr") return exactVariant(0.04, 0.005, 32) || nearestVariant();
+    return nearestVariant();
+  }
+
+  function formatWeight(value) {
+    return Number(value).toString();
+  }
+
+  function updateControls() {
+    $("imageSelect").value = state.image;
+    $("lambdaA").value = state.la;
+    $("lambdaE").value = state.le;
+    $("lambdaD").value = state.ld;
+    $("pointSize").value = state.pointSize;
+    $("strokeLength").value = state.strokeLength;
+    $("lambdaAValue").textContent = formatWeight(LA[state.la]);
+    $("lambdaEValue").textContent = formatWeight(LE[state.le]);
+    $("lambdaDValue").textContent = formatWeight(LD[state.ld]);
+    $("pointSizeValue").textContent = state.pointSize.toFixed(1);
+    $("strokeLengthValue").textContent = state.strokeLength.toFixed(1) + "×";
+    document.querySelectorAll("[data-preset]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.preset === state.preset));
+    });
+    document.querySelectorAll("[data-mode]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.mode === state.renderMode));
+    });
+    $("zoomToggle").setAttribute("aria-pressed", String(state.zoomOn));
+    $("zoomToggle").textContent = state.zoomOn ? "4× 放大镜：开" : "4× 放大镜：关";
+    $("zoomSection").hidden = !state.zoomOn;
+  }
+
+  function ensureImage(name) {
+    if (!DATA || !DATA[name] || imageCache[name]) return;
+    const image = new Image();
+    imageCache[name] = image;
+    image.onload = () => {
+      if (state.image === name) drawAll();
+    };
+    image.onerror = () => {
+      if (state.image === name) $("liveStatus").textContent = "底图载入失败，但采样点仍可用于演示。";
+    };
+    image.src = DATA[name].image_png;
+  }
+
+  function zoomRect(p) {
+    const sourceWidth = p.width / state.zoom;
+    const sourceHeight = p.height / state.zoom;
+    const sx = clamp(state.zx * p.width - sourceWidth / 2, 0, p.width - sourceWidth);
+    const sy = clamp(state.zy * p.height - sourceHeight / 2, 0, p.height - sourceHeight);
+    return { sx, sy, sw: sourceWidth, sh: sourceHeight };
+  }
+
+  function drawVariant(ctx, variant, scale, offsetX, offsetY, color) {
+    if (!variant) return;
+    const pointSize = state.pointSize;
+    ctx.save();
+    if (state.renderMode === "dots") {
+      ctx.fillStyle = color;
+      const radius = pointSize * scale / 2;
+      for (const point of variant.points) {
+        ctx.beginPath();
+        ctx.arc(point[0] * scale + offsetX, point[1] * scale + offsetY, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, pointSize * scale / 3);
+      ctx.lineCap = "round";
+      for (let i = 0; i < variant.points.length; i++) {
+        const point = variant.points[i];
+        const coherence = variant.coherence[i];
+        const length = state.strokeLength * (0.45 + 0.75 * coherence) * 6 * scale;
+        if (length === 0) continue;
+        const dx = Math.cos(variant.theta[i]) * length / 2;
+        const dy = Math.sin(variant.theta[i]) * length / 2;
+        const x = point[0] * scale + offsetX;
+        const y = point[1] * scale + offsetY;
+        ctx.beginPath();
+        ctx.moveTo(x - dx, y - dy);
+        ctx.lineTo(x + dx, y + dy);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawMain(canvas, variant, color) {
+    const p = payload();
+    if (!p) return;
+    const ctx = canvas.getContext("2d");
+    const scale = canvas.width / p.width;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const image = imageCache[state.image];
+    if (image && image.complete && image.naturalWidth) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    }
+    drawVariant(ctx, variant, scale, 0, 0, color);
+    if (state.zoomOn) {
+      const view = zoomRect(p);
+      ctx.save();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 5;
+      ctx.strokeRect(view.sx * scale, view.sy * scale, view.sw * scale, view.sh * scale);
+      ctx.strokeStyle = "#007aff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(view.sx * scale, view.sy * scale, view.sw * scale, view.sh * scale);
+      ctx.restore();
     }
   }
-  ctx.restore();
-  drawZoom();
-}
 
-function drawZoom() {
-  const p = store[state.img];
-  const v = state.variant;
-  const zc = document.getElementById("zoom");
-  const zctx = zc.getContext("2d");
-  if (!state.zoomOn) { zctx.fillStyle="#eef1f2"; zctx.fillRect(0,0,zc.width,zc.height);
-    zctx.fillStyle="#889"; zctx.font="13px sans-serif";
-    zctx.fillText("Magnifier is off", 20, 30); return; }
-  const im = imgCache[p.image_png];
-  const view = zc.width / state.zoom / p.width;  // source fraction
-  const sw = p.width * view, sh = p.height * view;
-  const sx = Math.max(0, Math.min(p.width - sw, state.zx * p.width - sw / 2));
-  const sy = Math.max(0, Math.min(p.height - sh, state.zy * p.height - sh / 2));
-  zctx.fillStyle = "#fff"; zctx.fillRect(0, 0, zc.width, zc.height);
-  // draw the region pixelated-zoomed
-  zctx.imageSmoothingEnabled = false;
-  if (im) zctx.drawImage(im, sx, sy, sw, sh, 0, 0, zc.width, zc.height);
-  if (!v) return;
-  const ps = +document.getElementById("ps").value;
-  const mode = document.getElementById("renderMode").value;
-  const sl = +document.getElementById("sl").value;
-  const k = zc.width / sw;  // zoom factor in canvas units
-  const ox = -sx * k, oy = -sy * k;
-  if (mode === "dots") {
-    zctx.fillStyle = "rgba(26,30,33,0.92)";
-    for (const [x, y] of v.points) {
-      zctx.beginPath();
-      zctx.arc(x * k + ox, y * k + oy, ps * k / 2, 0, 7);
-      zctx.fill();
+  function drawZoom(canvas, variant, color) {
+    const p = payload();
+    if (!p || !state.zoomOn) return;
+    const ctx = canvas.getContext("2d");
+    const view = zoomRect(p);
+    const scale = canvas.width / view.sw;
+    const offsetX = -view.sx * scale;
+    const offsetY = -view.sy * scale;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const image = imageCache[state.image];
+    if (image && image.complete && image.naturalWidth) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(image, view.sx, view.sy, view.sw, view.sh, 0, 0, canvas.width, canvas.height);
     }
-  } else {
-    zctx.strokeStyle = "rgba(26,30,33,0.85)";
-    zctx.lineWidth = Math.max(1, ps * k / 3);
-    zctx.lineCap = "round";
-    for (let i = 0; i < v.points.length; i++) {
-      const [x, y] = v.points[i];
-      const c = v.coherence[i];
-      const len = sl * (0.45 + 0.75 * c) * 6 * k;
-      const dx = Math.cos(v.theta[i]) * len / 2, dy = Math.sin(v.theta[i]) * len / 2;
-      zctx.beginPath();
-      zctx.moveTo(x * k + ox - dx, y * k + oy - dy);
-      zctx.lineTo(x * k + ox + dx, y * k + oy + dy);
-      zctx.stroke();
+    drawVariant(ctx, variant, scale, offsetX, offsetY, color);
+  }
+
+  function drawAll() {
+    const p = payload();
+    if (!p) return;
+    const base = baseline();
+    const current = currentVariant();
+    state.current = current;
+    const actual = current || base;
+    $("matchedWeights").textContent = actual
+      ? `λa=${formatWeight(actual.lambda_aniso)} · λe=${formatWeight(actual.lambda_edge)} · λd=${formatWeight(actual.lambda_dereg)}`
+      : "无匹配结果";
+    $("currentMethod").textContent = methodNames[state.preset];
+    $("currentZoomMethod").textContent = methodNames[state.preset] + " · 4×";
+    $("currentMode").textContent = state.renderMode.toUpperCase();
+    $("zoomCoordinates").textContent = `CENTER ${state.zx.toFixed(3)} / ${state.zy.toFixed(3)}`;
+    drawMain($("baselineCanvas"), base, "rgba(20,20,20,0.88)");
+    drawMain($("currentCanvas"), current, "rgba(0,105,225,0.90)");
+    drawZoom($("baselineZoom"), base, "rgba(20,20,20,0.88)");
+    drawZoom($("currentZoom"), current, "rgba(0,105,225,0.90)");
+    const imageName = $("imageSelect").selectedOptions[0].textContent;
+    $("liveStatus").textContent = current
+      ? `${imageName} · ${current.points.length} 点 · 已匹配 ${current.label} · 本地数据就绪`
+      : "当前图像没有可用点集。";
+  }
+
+  function applyPreset(preset) {
+    state.preset = preset;
+    if (preset === "bnot") {
+      state.la = 0; state.le = 0; state.ld = 0;
+    } else if (preset === "full") {
+      state.la = 2; state.le = 2; state.ld = 0;
+    } else if (preset === "dr") {
+      state.la = 2; state.le = 2; state.ld = 3;
     }
+    updateControls();
+    drawAll();
   }
-}
 
-function updateLabels() {
-  document.getElementById("laVal").textContent = LA[+document.getElementById("la").value] || 0;
-  document.getElementById("leVal").textContent = LE[+document.getElementById("le").value] || 0;
-  document.getElementById("ldVal").textContent = LD[+document.getElementById("ld").value] || 0;
-}
-
-function bindEvents() {
-  for (const id of ["la", "le", "ld", "ps", "sl"]) {
-    document.getElementById(id).addEventListener("input", () => { updateLabels(); draw(); });
+  function setCenterFromPointer(canvas, event) {
+    const rect = canvas.getBoundingClientRect();
+    state.zx = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+    state.zy = clamp((event.clientY - rect.top) / rect.height, 0, 1);
+    if (!state.zoomOn) {
+      state.zoomOn = true;
+      updateControls();
+    }
+    drawAll();
   }
-  document.getElementById("renderMode").addEventListener("change", draw);
-  document.getElementById("preset").addEventListener("change", draw);
-  document.getElementById("image").addEventListener("change", e => {
-    state.img = e.target.value;
-    if (!store[state.img]) loadData(state.img).then(() => { getImage(store[state.img], draw); });
-    else getImage(store[state.img], draw);
-  });
-  document.getElementById("toggleZoom").addEventListener("click", e => {
-    state.zoomOn = !state.zoomOn;
-    e.target.textContent = "Magnifier: " + (state.zoomOn ? "on" : "off");
-    drawZoom();
-  });
-  document.getElementById("resetView").addEventListener("click", () => {
-    state.zx = 0.5; state.zy = 0.5; draw();
-  });
-  const main = document.getElementById("main");
-  main.addEventListener("click", e => {
-    const p = store[state.img]; if (!p) return;
-    const r = main.getBoundingClientRect();
-    state.zx = (e.clientX - r.left) / r.width;
-    state.zy = (e.clientY - r.top) / r.height;
-    drawZoom();
-  });
-  const zc = document.getElementById("zoom");
-  let dragging = false;
-  zc.addEventListener("mousedown", e => dragging = true);
-  window.addEventListener("mouseup", () => dragging = false);
-  zc.addEventListener("mousemove", e => {
-    if (!dragging) return;
-    const p = store[state.img]; if (!p) return;
-    const r = zc.getBoundingClientRect();
-    state.zx = Math.max(0, Math.min(1, state.zx + e.movementX / r.width / state.zoom));
-    state.zy = Math.max(0, Math.min(1, state.zy + e.movementY / r.height / state.zoom));
-    drawZoom();
-  });
-  window.addEventListener("resize", draw);
-}
 
-(async function init() {
-  IMGS.forEach(n => {
-    const o = document.createElement("option");
-    o.value = n; o.textContent = n.replace("_", " ");
-    document.getElementById("image").appendChild(o);
+  function bindMainCanvas(canvas) {
+    canvas.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      setCenterFromPointer(canvas, event);
+    });
+  }
+
+  function bindZoomCanvas(canvas) {
+    let activePointer = null;
+    let lastX = 0;
+    let lastY = 0;
+    canvas.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      activePointer = event.pointerId;
+      lastX = event.clientX;
+      lastY = event.clientY;
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener("pointermove", event => {
+      if (activePointer !== event.pointerId) return;
+      const rect = canvas.getBoundingClientRect();
+      state.zx = clamp(state.zx - (event.clientX - lastX) / rect.width / state.zoom, 0, 1);
+      state.zy = clamp(state.zy - (event.clientY - lastY) / rect.height / state.zoom, 0, 1);
+      lastX = event.clientX;
+      lastY = event.clientY;
+      drawAll();
+    });
+    const endDrag = event => {
+      if (activePointer !== event.pointerId) return;
+      activePointer = null;
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    };
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
+  }
+
+  function bindCanvasKeyboard(canvas) {
+    canvas.addEventListener("keydown", event => {
+      const step = event.shiftKey ? 0.1 : 0.025;
+      let handled = true;
+      if (event.key === "ArrowLeft") state.zx -= step;
+      else if (event.key === "ArrowRight") state.zx += step;
+      else if (event.key === "ArrowUp") state.zy -= step;
+      else if (event.key === "ArrowDown") state.zy += step;
+      else if (event.key === "Home") { state.zx = 0.5; state.zy = 0.5; }
+      else handled = false;
+      if (!handled) return;
+      event.preventDefault();
+      state.zx = clamp(state.zx, 0, 1);
+      state.zy = clamp(state.zy, 0, 1);
+      if (!state.zoomOn) state.zoomOn = true;
+      updateControls();
+      drawAll();
+    });
+  }
+
+  function applyGuideStep(index) {
+    state.image = "sharp_edge";
+    state.zx = 0.5;
+    state.zy = 0.5;
+    state.zoomOn = false;
+    if (index === 0) {
+      state.preset = "bnot"; state.la = 0; state.le = 0; state.ld = 0; state.renderMode = "dots";
+    } else if (index === 1) {
+      state.preset = "full"; state.la = 2; state.le = 2; state.ld = 0; state.renderMode = "strokes";
+    } else if (index === 2) {
+      state.preset = "custom"; state.la = 4; state.le = 2; state.ld = 0; state.renderMode = "strokes";
+    } else if (index === 3) {
+      state.preset = "dr"; state.la = 2; state.le = 2; state.ld = 3; state.renderMode = "dots";
+    } else {
+      state.preset = "full"; state.la = 2; state.le = 2; state.ld = 0; state.renderMode = "strokes"; state.zoomOn = true;
+    }
+    ensureImage(state.image);
+    updateControls();
+    drawAll();
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("demo").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }
+
+  function bindEvents() {
+    $("imageSelect").addEventListener("change", event => {
+      state.image = event.target.value;
+      state.zx = 0.5;
+      state.zy = 0.5;
+      ensureImage(state.image);
+      drawAll();
+    });
+    document.querySelectorAll("[data-preset]").forEach(button => {
+      button.addEventListener("click", () => applyPreset(button.dataset.preset));
+    });
+    document.querySelectorAll("[data-mode]").forEach(button => {
+      button.addEventListener("click", () => {
+        state.renderMode = button.dataset.mode;
+        updateControls();
+        drawAll();
+      });
+    });
+    [["lambdaA", "la"], ["lambdaE", "le"], ["lambdaD", "ld"]].forEach(([id, key]) => {
+      $(id).addEventListener("input", event => {
+        state[key] = Number(event.target.value);
+        state.preset = "custom";
+        updateControls();
+        drawAll();
+      });
+    });
+    $("pointSize").addEventListener("input", event => {
+      state.pointSize = Number(event.target.value);
+      updateControls();
+      drawAll();
+    });
+    $("strokeLength").addEventListener("input", event => {
+      state.strokeLength = Number(event.target.value);
+      updateControls();
+      drawAll();
+    });
+    $("zoomToggle").addEventListener("click", () => {
+      state.zoomOn = !state.zoomOn;
+      updateControls();
+      drawAll();
+    });
+    $("resetView").addEventListener("click", () => {
+      state.zx = 0.5;
+      state.zy = 0.5;
+      drawAll();
+    });
+    [$("baselineCanvas"), $("currentCanvas")].forEach(canvas => {
+      bindMainCanvas(canvas);
+      bindCanvasKeyboard(canvas);
+    });
+    [$("baselineZoom"), $("currentZoom")].forEach(canvas => {
+      bindZoomCanvas(canvas);
+      bindCanvasKeyboard(canvas);
+    });
+    document.querySelectorAll("[data-step]").forEach(button => {
+      button.addEventListener("click", () => applyGuideStep(Number(button.dataset.step)));
+    });
+  }
+
+  async function init() {
+    bindEvents();
+    updateControls();
+    if (!window.SAOT_DEMO_DATA_READY) {
+      $("dataError").hidden = false;
+      $("liveStatus").textContent = "本地数据缺失。";
+      return;
+    }
+    await window.SAOT_DEMO_DATA_READY;
+    DATA = window.SAOT_DEMO_DATA;
+    Object.keys(DATA).forEach(ensureImage);
+    drawAll();
+  }
+
+  init().catch(error => {
+    $("dataError").hidden = false;
+    $("liveStatus").textContent = "本地数据载入失败：" + error.message;
   });
-  bindEvents();
-  updateLabels();
-  const p = await loadData("sharp_edge");
-  getImage(p, draw);
-  // prefetch others
-  for (const n of IMGS.slice(1)) loadData(n);
 })();
 </script>
 </body>
