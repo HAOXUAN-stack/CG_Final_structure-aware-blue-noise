@@ -1,110 +1,164 @@
 # 结构感知最优传输蓝噪声采样（Structure-Aware OT Blue Noise）
 
-本项目为 CS460 最终作业的可复现代码与原始实验结果，对应报告：
-**Structure-Aware Optimal-Transport Blue Noise Sampling via Anisotropic and Entropy Regularization**（基于各向异性与熵正则的结构感知最优传输蓝噪声采样）。
+CS460 最终项目可复现代码仓库，对应报告 **Structure-Aware Optimal-Transport Blue Noise Sampling via Anisotropic and Entropy Regularization**。
+仓库包含三块内容：**算法实现与实验**（`src/` + `results/` + `figures/`）、**交互式 Demo**（`demo/index.html`）、**展示物料**（收敛动画 GIF、三联对比图、放大镜细节图）。
 
-## 方法概览
+---
 
-以 BNOT（*Blue Noise through Optimal Transport*, SIGGRAPH Asia 2012）为基础，保持其精确容量约束的 W-step（权重子步）不变，在 X-step（位置子步）中加入三个正则项：
+# 第一部分：算法优化点解读
 
-| 标签 | 含义 |
+本项目在 **BNOT（Blue Noise through Optimal Transport, SIGGRAPH Asia 2012）** 的基础上做改进，针对原论文承认的两大固有缺陷 **L1（各向同性局限）**、**L2（规则性只能靠外部启发式打破）**，在**保持严格硬容量约束不变**的前提下做能量与优化框架升级。优化分为：**能量模型、正则项设计、优化求解框架、输出原语与评价指标**四方面，另有一个可选工程加速扩展。
+
+## 1. 解决各向同性局限（L1）：结构驱动的各向异性正则项 R_aniso
+
+**原有缺陷**：BNOT 能量内置各向同性假设，点只做均匀各向同性分布；做点画（stippling）时会丢失图像边缘、纹理的方向信息，采样点无法顺着图像局部结构排布。
+
+**优化做法**：
+- 用**结构张量** J = G_σ ∗ (∇ρ∇ρᵀ) 从密度场计算每个位置的局部主方向 θ 与相干度 c，给每个采样点绑定朝向 φ_i；
+- 总能量中增加各向异性正则 R_aniso：**沿图像结构方向斥力更弱、垂直方向斥力更强**，采样点自动沿边缘/纹理排成笔画状；
+- 与 Li et al. 2010 的区别：旧方法各向异性由**用户外部给定**且基于抛点/松弛；本方法嵌入**容量约束最优传输变分框架内部**，方向场由图像**自动**生成（代码中的 `manual` 方法即"手工给定恒定 45° 方向场"的对照版本，用于三联对比图凸显这一差异）。
+
+**实现位置**：`src/saot.py` 的 `compute_structure`（结构张量 + 双角度复数表示稳健插值）与 `PairAnisotropy`（各向异性对排斥，配对权重 = 相干度乘积，无结构区域自动关闭）。
+
+## 2. 替换启发式抖动：基于直方图熵的可微边缘正则 R_edge（L2）
+
+**原有缺陷**：BNOT 为打破过度规则的网格模式，只能在变分框架**外部**做启发式抖动、人为注入 1% 缺陷点——不是能量公式内的可微优化项；原论文把"统一到完整变分定义"列为未来工作。
+
+**优化做法**：
+- 提出**归一化信息熵**边缘正则 R_edge = Σ_i s_i²·|∇ρ(x_i)|·H_i，完全放进总能量泛函，可微；
+- H_i 为第 i 个 Power 单元内部密度直方图的归一化熵，衡量单元的"混合程度"：跨锐利边缘的单元直方图偏离单峰、熵值高；乘以梯度幅值 |∇ρ| 使正则**只在边缘附近生效**；
+- 最小化该项使边缘附近的单元趋向单一密度区间（"纯化"），点列随之沿边缘两侧排布，等价于在边缘区域打破规则网格模式，实现变分意义下的去规则化。
+
+> **理论口径注意（写报告/答辩时统一）**：proposal 初稿写"跨边缘单元直方图双峰 → 熵值高"，但按 Shannon 熵定义，双峰（集中）分布的归一化熵是**低**的。代码实现的是"最小化加权熵 → 边缘单元纯化"，公式与文字表述需按本节口径统一，避免答辩时被质疑符号方向。
+
+**实现位置**：`SoftCellEntropy`（可微版本，像素以温度化 softmax 隶属于 Power Cell，熵对采样位置光滑可导，梯度含跨单元项）与 `cell_entropy`（旧版冻结直方图，`soft_entropy=False` 保留）。
+
+## 总扩充能量
+
+$$\mathcal{E}(X,W)=\mathcal{E}_{OT}(X,W)+\lambda_a\,\mathcal{R}_{aniso}(X,\Phi)+\lambda_e\,\mathcal{R}_{edge}(X)\;[+\;\lambda_d\,\mathcal{R}_{dr}(X)]$$
+
+E_OT 保留 BNOT 原始最优传输能量，**严格保留每个单元的硬容量约束**，Power 图最优定理（Aurenhammer）仍然成立。第三项 R_dr 是本项目在 proposal 之上的**新增实现**，见下节。
+
+## 2b. 超出 proposal 的加强：变分去规则化 SAOT-DR（L2 的完整答案）
+
+R_edge 依赖 |∇ρ| 加权，常密度下为零——无法处理 BNOT 均匀采样时仍出现的伪规则晶格（这正是 L2 的核心场景）。因此我们实现了 proposal 降级预案之外的**完整方案**：
+
+- **R_dr = −λ_d · H_d**：H_d 是近邻距离 d_i 分布的软高斯直方图熵。类晶格构型的 d_i 集中在单一值（H_d 低）被惩罚，无序蓝噪声态间距分布宽（H_d 高）被鼓励；
+- **常密度下仍然有效、完全可微**，梯度（含逐点核权重与归一化交叉项）通过有限差分校验，相对误差 ~1.6e-9；
+- 效果（λ_d = 32，均匀密度试点 + 8 图主实验）：近邻距离变异系数 cv_nn 相对 BNOT **+23%~30%**，低频功率与谱各向异性同步改善，容量 RMS 保持 <0.6%；
+- 方法标签 `dr` / `dr_full`；权重敏感性由 `run_sweep.py` 的 `dereg` 扫描验证。设计文档：`docs/de-regularization-design.md`（D1 已实现，D2 谱峰惩罚 / D3 ψ₆ 序参量为备选）。
+
+## 3. 块坐标交替优化框架（求解器层面）
+
+不改动原始 BNOT 的容量约束，交替迭代保证硬约束不被软化：
+
+1. **W 步（权重步）**：位置 X 固定，L-BFGS-B 求解 Power 图权重（原论文为牛顿法），严格执行单元容量约束，Aurenhammer 定理依然有效；
+2. **X 步（位置步）**：权重固定，对扩充总能量做 Armijo 线搜索梯度下降更新坐标 x_i；方向变量直接取自结构张量，不额外优化；
+3. **核心设计：只正则化采样点位置，不碰容量约束**——不会像软约束方案那样破坏最优传输理论基础，原始求解器数学上可复用，新增正则能量被完整优化。
+
+## 4. 输出原语与评价指标
+
+- **带朝向的采样基元**：笔画式点画，笔画长度由相干度控制——各向同性采样做不到；
+- **新指标**：相干度加权的结构对齐角度误差（`structure_alignment`），定量衡量采样方向与图像结构的对齐程度；传统蓝噪声指标（径向功率谱、最小距离）无法评估方向对齐质量。
+
+## 5. 可选工程加速扩展（L3，非算法创新）
+
+把 W 步替换成 cKDTree 局部松弛，移除 CGAL / SuiteSparse 依赖。**当前状态：未实现**（时间不足，按降级预案舍弃，不影响创新性主张）。
+
+## 降级预案（风险控制）
+
+- 自适应梯度因子 |∇ρ| 可退化为固定常数 μ₀ → 已实现为消融方法 `fixed_edge`（软熵版下它是真正独立的消融）；
+- C++ 依赖链失败 → 复用自实现光栅求解器 + 公开点集对比 → 已按此路线执行全程（未依赖 CGAL）。
+
+---
+
+# 第二部分：实现进展（随推送持续更新）
+
+*最后更新：2026-12-04，对应 commit `c6f3cfe` 之后。*
+
+| 优化点 | 状态 | 数值证据 |
+|---|---|---|
+| ① R_aniso 结构驱动各向异性 | ✅ 完成 | 对齐误差 39.51° vs BNOT 39.85°（−0.34°）；定性效果显著（笔画沿结构排布），定量幅度偏小，报告如实讨论 |
+| ②a R_edge 可微化（软熵） | ✅ 完成 | 梯度 FD 校验 rel err ~2.5e-9；fixed_edge 成为真消融（1.45% ≠ SAOT-A 1.51%，旧版两者恒等） |
+| ②b 变分去规则化 SAOT-DR | ✅ 完成 | cv_nn +23%（均匀密度）/ +30%（8 图，BNOT 0.176 → DR-Full 0.228）；容量无伤 |
+| ③ 交替优化 + 硬容量约束 | ✅ 完成 | 全方法容量 RMS 1.45–1.54%（光栅精度上限），WCS 对照 26.0%；λ_d=128 以上才开始损伤 |
+| ④ 笔画原语 + 相干度加权角误差 | ✅ 完成 | demo 笔画渲染 + `alignment_by_image.png` |
+| ⑤ L3（cKDTree 松弛） | ❌ 按预案舍弃 | — |
+| BSDS500 子集（proposal 承诺） | ✅ 完成 | 372047（强轮廓）/ 8143（高边缘强度）/ 178054（纹理），增量重跑支持 |
+| 软熵版全量实验 | ✅ 完成 | 主实验 192 组（8 方法 × 8 图 × 3 seeds），paired 显著性检验见 `results/paired_*.csv` |
+| 均匀谱 + λ 敏感性 sweep | 🔄 进行中 | 均匀谱 25/25 完成；sweep 135 组运行中 |
+
+**版本里程碑**：`dc07cea` 可微软熵 → `edde85b` 变分去规则化 → `ad47803` demo/动画/中文 README → `09d24c1` 手工方向基线 → `c6f3cfe` BSDS500。
+
+---
+
+# 第三部分：Demo 展示
+
+**打开方式**：直接用浏览器打开 `demo/index.html`（数据在同目录 `data_*.json`，前端零计算、纯渲染）。
+
+| 功能 | 说明 |
 |---|---|
-| WCS | 无容量权重的 Voronoi/Lloyd 点彩基线 |
-| BNOT-Raster | 交替求解容量权重与质心传输更新的基线（自实现） |
-| SAOT-A | BNOT-Raster + 各向异性结构排斥 |
-| SAOT-E | BNOT-Raster + 边缘感知熵正则 |
-| SAOT-Full | 两个新正则项都开启 |
-| SAOT-FixedEdge | 消融：边缘权重改为常数（非梯度自适应） |
-| SAOT-DR | BNOT-Raster + 变分去规则化（近邻距离熵） |
-| SAOT-DR-Full | 全部项：容量权重 + 各向异性 + 边缘熵 + 去规则化 |
-| SAOT-Manual | 对比项：各向异性场换成手工指定的恒定方向（45°，模拟 Li et al. 手工输入），其余与 SAOT-Full 相同 |
+| 方法预设 | BNOT-Raster（各向同性基线）/ SAOT-Full (ours) / 手动调节正则项 |
+| λ_a / λ_e / λ_d 滑块 | 自动吸附到离线预计算的权重组合（全部求解在 Python 端完成） |
+| 点 / 笔画渲染 | 笔画长度由相干度控制，直观展示"点自己长出方向感" |
+| 4× 放大镜 | 点击主图设定中心，拖动平移——观察 BNOT 边缘处点团散开 vs 本方法沿轮廓成笔顺 |
 
-三个正则项的核心思想：
+**课堂演示脚本（约 5 分钟，按说服逻辑排列）**：
 
-- **各向异性排斥（SAOT-A）**：由结构张量导出局部切向场与相干度，沿结构方向排斥更弱，使采样点自动对齐成"笔画"——对应 proposal 中的 L1（各向同性限制）。
-- **边缘感知熵正则（SAOT-E）**：以 cell 内密度直方图的归一化熵衡量 cell 是否"骑在边缘上"，用 |∇ρ| 加权使其只在边缘附近起作用。
-- **变分去规则化（SAOT-DR）**：以近邻距离分布的软直方图熵为正则项（最小化 −λ·H_d），惩罚类晶格构型、鼓励间距多样性。常密度下仍然有效，是 BNOT 启发式抖动（jitter + 注入缺陷）的变分替代——对应 proposal 中的 L2。设计文档见 `docs/de-regularization-design.md`。
+1. **动画开场**：`figures/convergence_*.gif`——随机撒点 → W 步均匀化 → X 步长出方向感（block-coordinate 的动态可视化）；
+2. **三联对比图立 novelty**：`figures/triple_comparison.png`——BNOT（各向同性）/ 本方法（自动感知）/ 手工 45° 方向场；
+3. **放大镜证细节**：demo 放大镜或 `figures/edge_power_cells.png`；
+4. **频谱图堵质疑**：`figures/uniform_spectra.png`——加正则后蓝噪声特性不退化；
+5. **角误差图收尾**：`figures/alignment_by_image.png` + 消融面板 `ablation_summary.png`。
 
-**交互式展示**：打开 `demo/index.html` 即可在浏览器中拖动滑块切换各正则项权重（点集离线预计算，前端零计算），支持方向笔画渲染与 4× 放大镜。
+---
 
-## 实现说明
-
-这是独立的研究性复现实现，**不是** BNOT 原版 C++/CGAL 代码。容量约束精确到光栅求积精度，而非连续数学意义上的严格精确。BNOT 原文的启发式去规则化流程与 Li et al. 的各向异性采样器未被复现。
-
-关键数值细节（均通过 `src/validate_solver.py` 的有限差分校验，相对误差 ~1e-9）：
-
-- **可微软熵**（`Config.soft_entropy=True`）：像素以温度化 softmax 隶属于 power cell，cell 熵成为采样位置的光滑函数；梯度含跨 cell 项。旧版（直方图在位置子步内冻结）行为通过 `soft_entropy=False` 保留。
-- **去规则化梯度**：链式求导需用逐点核权重（每点对 bin 的 softmax 隶属度）而非直方图总量。
-
-## 环境
-
-Python 3.12，依赖 NumPy、SciPy、pandas、Matplotlib、scikit-image、Pillow（版本见 `requirements.txt`）。八个标准输入无需联网；可选的 BSDS500 子集见下节。
-
-## BSDS500 子集（可选）
-
-proposal 承诺的 BSDS500 图按需加载：`data/bsds/` 目录为空时所有实验照常运行八张标准图；放入 JPG 后 `make_images()` 会自动追加 `bsds_<id>` 输入，`run_experiments.py --images bsds_<id> ...` 即可增量重跑受影响部分并合并进现有 CSV。获取方式（官方档案约 70MB，仅研究用途）：
+# 第四部分：复现实验
 
 ```bash
-curl -o BSR_bsds500.tgz https://www2.eecs.berkeley.edu/Research/Projects/CS/vision/grouping/BSR/BSR_bsds500.tgz
-PYTHONPATH=src python src/select_bsds.py BSR_bsds500.tgz   # 按边缘强度×相干度自动挑 3 张清晰轮廓图
-PYTHONPATH=src python src/run_experiments.py --mode main --soft --out-suffix _soft --workers 4 --images bsds_XXXX bsds_YYYY bsds_ZZZZ
-```
-
-## 复现全部实验
-
-在本目录下运行：
-
-```bash
-# 旧版（冻结直方图）行为 + 完整实验
-PYTHONPATH=src python src/run_experiments.py --mode all --workers 4
-PYTHONPATH=src python src/run_sweep.py
-PYTHONPATH=src python src/make_figures.py
-
-# 软熵版（fixed_edge 成为真正独立的消融）+ 去规则化
+# 软熵版全量实验（当前主结果）+ 图表
 PYTHONPATH=src python src/run_experiments.py --mode all --soft --out-suffix _soft --workers 4
 PYTHONPATH=src python src/run_sweep.py --soft --out-suffix _soft
 PYTHONPATH=src python src/make_figures.py --suffix _soft
 
+# 三联对比图数据（bnot / full / manual）
+PYTHONPATH=src python src/run_extra_variants.py --soft
+
 # 收敛过程动画（GIF）
 PYTHONPATH=src python src/make_animation.py --soft --lam-dereg 32
 
-# 三联对比图（BNOT vs 本方法自动感知 vs 手工方向场），生成 figures/triple_comparison.png
-PYTHONPATH=src python src/run_extra_variants.py --soft
+# 交互式 demo 点集（输出到 demo/）
+PYTHONPATH=src python src/export_demo_data.py --soft
 
-# 数值校验
+# 数值校验（三项梯度 FD 检验 + 确定性 + 质量守恒）
 PYTHONPATH=src python src/validate_solver.py
+
+# 旧版（冻结直方图）行为复现：去掉 --soft / --out-suffix 即可
+# BSDS500 子集增量重跑：
+PYTHONPATH=src python src/run_experiments.py --mode main --soft --out-suffix _soft --images bsds_372047 bsds_8143 bsds_178054
 ```
 
-主实验默认 8 张图 × 8 个方法 × seeds 0–2（192 组，120 点，16 轮外层迭代）；均匀谱实验 256 点、20 轮、5 methods × 5 seeds。小规模冒烟测试：
+主实验默认 8 图 × 8 方法 × seeds 0–2（120 点，16 轮外层迭代）；放入 `data/bsds/*.jpg` 后自动扩展输入集。小规模冒烟测试加 `--points 60 --outer 4 --seeds 1`。
 
-```bash
-PYTHONPATH=src python src/run_experiments.py --mode main --workers 1 --seeds 1 --points 60 --outer 4
-```
+---
 
-## 目录结构
+# 第五部分：目录结构
 
-- `src/saot.py`：求解器、结构场、能量项（含软熵与去规则化）、对齐与距离指标。
-- `src/datasets.py`：合成图与标准测试图。
-- `src/metrics.py`：重建与频谱测量。
-- `src/run_experiments.py`：主实验与均匀密度实验驱动。
-- `src/run_sweep.py`：λ_a / λ_e / λ_d 权重敏感性实验。
-- `src/make_figures.py`：图表与配对统计表。
-- `src/make_animation.py`：收敛过程动画（随机撒点 → W-step 均匀化 → X-step 结构对齐）。
-- `src/run_extra_variants.py`：三联对比图专用变体（bnot / full / manual）。
-- `src/select_bsds.py`：从 BSDS500 官方档案中按边缘强度与相干度挑选清晰轮廓图。
-- `src/export_demo_data.py`：为交互式 demo 预计算点集（输出到 `demo/`）。
-- `src/validate_solver.py`：梯度有限差分校验与确定性/质量守恒检查。
-- `results/main_metrics*.csv`：主实验逐组指标。
-- `results/uniform_metrics*.csv`：均匀密度谱实验指标。
-- `results/points/`：原始点集、权重、容量、标签、结构场与收敛历史。
-- `results/uniform/`：点集与周期图。
-- `figures/`：全部图表与收敛动画 GIF。
-- `demo/`：交互式滑块 demo（纯前端，`index.html` + 预计算 JSON）。
-- `data/`：基准密度输入。
-- `docs/de-regularization-design.md`：去规则化方案设计与候选方案（D1 已实现，D2/D3 备选）。
+- `src/saot.py`：求解器、结构场、三组正则项（R_aniso / R_edge / R_dr）、指标
+- `src/datasets.py`：8 张标准图 + 可选 BSDS500 子集；`src/select_bsds.py` 从官方档案选图
+- `src/run_experiments.py`：主实验与均匀谱实验（支持 `--soft --out-suffix --images`）
+- `src/run_sweep.py`：λ_a / λ_e / λ_d 敏感性扫描
+- `src/run_extra_variants.py`：三联对比图变体（bnot / full / manual）
+- `src/make_figures.py`：全部图表 + 配对统计表
+- `src/make_animation.py`：收敛动画 GIF（每轮外层迭代一帧）
+- `src/export_demo_data.py`：demo 预计算点集
+- `src/validate_solver.py`：数值校验
+- `docs/de-regularization-design.md`：去规则化设计文档（D1 已实现）
+- `demo/`：交互式滑块 demo（英文界面）
+- `results/`：逐组指标 CSV、原始点集、收敛历史；`figures/`：图表与动画
 
-## 注意事项（解读结果时）
+## 结果解读注意事项
 
-- 带 `_soft` 后缀的结果使用可微软熵，SAOT-FixedEdge 是真正独立的消融；不带后缀的原始结果为旧版（冻结直方图）行为，FixedEdge 会退化成 SAOT-A。
-- 去规则化权重 λ_d=32 由均匀密度试点确定：近邻距离变异系数 cv_nn 相对 BNOT 提升约 23%，容量 RMS 保持在 0.6% 以内；λ=128 开始损伤容量约束。
-- `results/` 中的提交结果与报告 docx 对应；如需与报告数值对照请勿覆盖原始结果，先复制项目目录。
+- 带 `_soft` 后缀的结果使用可微软熵；不带后缀为旧版行为（fixed_edge 会退化成 SAOT-A，仅作历史对照）；
+- λ_d = 32 由均匀密度试点确定：cv_nn +23% 且容量 RMS <0.6%，λ=128 起损伤容量；
+- proposal 原文"双峰直方图 → 高熵"的表述与 Shannon 熵定义不符，报告统一按第一部分第 2 节口径书写。
