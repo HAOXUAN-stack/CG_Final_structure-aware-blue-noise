@@ -36,6 +36,7 @@ class Config:
     dereg_bins: int = 12
     dereg_bandwidth_scale: float = 0.12
     # Record point positions after every outer iteration (convergence animation).
+    manual_angle: float = 0.7853981633974483
     record_frames: bool = False
     seed: int = 0
 
@@ -382,12 +383,25 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
     """Optimize a point set.
 
     method: 'wcs', 'bnot', 'aniso', 'entropy', 'full', 'fixed_edge',
-            'dr' (BNOT + de-regularizer), or 'dr_full' (all terms).
+            'dr' (BNOT + de-regularizer), 'dr_full' (all terms), or
+            'manual' (Li-et-al-style comparison: the anisotropy field is a
+            user-supplied constant direction instead of the structure tensor).
     """
     start_time = time.perf_counter()
     rng = np.random.default_rng(config.seed)
     diagram = RasterPowerDiagram(rho)
     structure = compute_structure(rho)
+    if method == "manual":
+        # User-supplied direction everywhere with full coherence: the anisotropic
+        # term is identical, only the field is hand-drawn, which isolates the
+        # "automatic perception" advantage of the structure tensor.
+        structure = StructureField(
+            theta=np.full_like(structure.theta, float(config.manual_angle)),
+            coherence=np.ones_like(structure.coherence),
+            gradient_magnitude=structure.gradient_magnitude,
+            grad_g_x=structure.grad_g_x,
+            grad_g_y=structure.grad_g_y,
+        )
     n = config.n_points
     target_m = diagram.total_mass / n
     x = initial_points(rho, n, rng)
@@ -399,8 +413,8 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
     weight_evaluations = 0
     final_weight_iterations = 0
 
-    lam_a = config.lambda_aniso if method in ("aniso", "full", "fixed_edge", "dr_full") else 0.0
-    lam_e = config.lambda_edge if method in ("entropy", "full", "fixed_edge", "dr_full") else 0.0
+    lam_a = config.lambda_aniso if method in ("aniso", "full", "fixed_edge", "dr_full", "manual") else 0.0
+    lam_e = config.lambda_edge if method in ("entropy", "full", "fixed_edge", "dr_full", "manual") else 0.0
     lam_d = config.lambda_dereg if method in ("dr", "dr_full") else 0.0
     adaptive = config.gradient_adaptive_edge and method != "fixed_edge"
     use_weights = method != "wcs"

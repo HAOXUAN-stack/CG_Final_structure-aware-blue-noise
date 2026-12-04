@@ -1,8 +1,12 @@
-"""Eight-image grayscale benchmark: four synthetic and four scikit-image inputs."""
+"""Eight-image grayscale benchmark: four synthetic and four scikit-image inputs.
+
+Optionally extended with a BSDS500 subset (data/bsds/*.jpg) when present.
+"""
 from pathlib import Path
 import numpy as np
 from skimage import data, transform
 import matplotlib.pyplot as plt
+from PIL import Image
 
 
 def make_images(size=80):
@@ -24,7 +28,29 @@ def make_images(size=80):
     images["moon"] = resize(data.moon())
     # Black lettering on a light background, rather than a predominantly dark field.
     images["text"] = 1.0 - resize(data.text())
+    images.update(bsds_images(size))
     return {k: np.asarray(v, dtype=float) for k, v in images.items()}
+
+
+BSDS_DIR = Path(__file__).resolve().parents[1] / "data" / "bsds"
+
+
+def bsds_images(size=80, max_images=3):
+    """Load a BSDS500 subset from data/bsds/*.jpg if the directory is populated.
+
+    The official archive (BSR_bsds500.tgz, Berkeley) is downloaded once and the
+    clearest-contour images are exported into data/bsds by select_bsds.py. When
+    the subset is absent, this returns an empty dict so every experiment runs
+    unchanged on the eight standard inputs.
+    """
+    images = {}
+    if not BSDS_DIR.exists():
+        return images
+    jpgs = sorted(BSDS_DIR.glob("*.jpg"))[:max_images]
+    for jpg in jpgs:
+        gray = np.asarray(Image.open(jpg).convert("L"), dtype=float) / 255.0
+        images[f"bsds_{jpg.stem}"] = transform.resize(gray, (size, size), anti_aliasing=True, preserve_range=True)
+    return images
 
 
 def save_images(images, out_dir):

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Structure-Aware OT Blue Noise — 交互式滑块 Demo</title>
+<title>Structure-Aware OT Blue Noise — Interactive Slider Demo</title>
 <style>
   :root { --bg:#f5f6f7; --panel:#ffffff; --ink:#202426; --accent:#315C72; --line:#d9dde0; }
   * { box-sizing: border-box; }
@@ -35,76 +35,76 @@
 </head>
 <body>
 <header>
-  <h1>Structure-Aware Optimal-Transport Blue Noise — 交互式 Demo</h1>
-  <p>容量约束保持不变，正则项只作用于位置子步（block-coordinate）。拖动滑块在预计算的采样结果之间切换；点击左侧图像设置放大镜中心。</p>
+  <h1>Structure-Aware Optimal-Transport Blue Noise — Interactive Demo</h1>
+  <p>Capacity constraints stay exact; regularizers act only on the position substep (block-coordinate). Drag the sliders to switch between precomputed sampling results; click the image to set the magnifier center.</p>
 </header>
 
 <div class="wrap">
   <div class="canvas-col">
     <canvas id="main" width="640" height="640"></canvas>
     <div class="zoombox">
-      <h3 style="font-size:13px;color:#556;margin:4px 0 4px;">放大镜（4×，拖动改变中心）</h3>
+      <h3 style="font-size:13px;color:#556;margin:4px 0 4px;">Magnifier (4×, drag to pan)</h3>
       <canvas id="zoom" width="640" height="320"></canvas>
     </div>
   </div>
 
   <div class="panel">
     <div class="row">
-      <label>输入图像</label>
+      <label>Input image</label>
       <select id="image"></select>
     </div>
 
     <div class="group">
-      <h3>方法预设</h3>
+      <h3>Method presets</h3>
       <select id="preset">
-        <option value="bnot">BNOT-Raster（各向同性基线）</option>
-        <option value="full">SAOT-Full（本方法）</option>
-        <option value="custom">手动调节正则项</option>
+        <option value="bnot">BNOT-Raster (isotropic baseline)</option>
+        <option value="full">SAOT-Full (ours)</option>
+        <option value="custom">Manual regularizer control</option>
       </select>
     </div>
 
     <div class="group">
-      <h3>正则项权重（吸附到预计算值）</h3>
+      <h3>Regularizer weights (snap to precomputed values)</h3>
       <div class="row">
-        <label>λ<sub>a</sub> 各向异性 <span class="val" id="laVal">0.04</span></label>
+        <label>λ<sub>a</sub> anisotropy <span class="val" id="laVal">0.04</span></label>
         <input type="range" id="la" min="0" max="4" value="1">
       </div>
       <div class="row">
-        <label>λ<sub>e</sub> 边缘熵 <span class="val" id="leVal">0.005</span></label>
+        <label>λ<sub>e</sub> edge entropy <span class="val" id="leVal">0.005</span></label>
         <input type="range" id="le" min="0" max="4" value="1">
       </div>
       <div class="row">
-        <label>λ<sub>d</sub> 去规则化 <span class="val" id="ldVal">0</span></label>
+        <label>λ<sub>d</sub> de-regularization <span class="val" id="ldVal">0</span></label>
         <input type="range" id="ld" min="0" max="4" value="0">
       </div>
     </div>
 
     <div class="group">
-      <h3>渲染</h3>
+      <h3>Rendering</h3>
       <div class="row">
-        <label>点大小 <span class="val" id="psVal">2.6</span></label>
+        <label>Point size <span class="val" id="psVal">2.6</span></label>
         <input type="range" id="ps" min="1" max="6" step="0.2" value="2.6">
       </div>
       <div class="row">
-        <label>笔画长度 <span class="val" id="slVal">1.0</span></label>
+        <label>Stroke length <span class="val" id="slVal">1.0</span></label>
         <input type="range" id="sl" min="0" max="2.5" step="0.1" value="1">
       </div>
       <select id="renderMode">
-        <option value="dots">点渲染</option>
-        <option value="strokes">方向笔画渲染（coherence 控制长度）</option>
+        <option value="dots">Dots</option>
+        <option value="strokes">Oriented strokes (coherence-controlled length)</option>
       </select>
-      <button id="toggleZoom">放大镜：开</button>
-      <button class="secondary" id="resetView">重置视图</button>
+      <button id="toggleZoom">Magnifier: on</button>
+      <button class="secondary" id="resetView">Reset view</button>
     </div>
 
     <div class="hint">
-      变体说明：滑块会自动吸附到该图像预先计算好的权重组合（离线求解、前端零计算）。
-      同一位置切换 λ<sub>a</sub> 0→0.16 可以看到点沿结构方向聚拢成笔画；
-      λ<sub>d</sub> 增大时近邻间距分布更分散（去规则化）。
+      Variants: sliders snap to weight combinations precomputed offline for each image (all solving happens in Python; the browser only renders).
+      Sweep λ<sub>a</sub> 0→0.16 to watch points align into strokes along the structure;
+      increasing λ<sub>d</sub> diversifies nearest-neighbor spacings (de-regularization).
     </div>
   </div>
 </div>
-<footer>CS460 Final Project · Structure-Aware Optimal-Transport Blue Noise Sampling · 预计算点集 + 纯前端 Canvas</footer>
+<footer>CS460 Final Project · Structure-Aware Optimal-Transport Blue Noise Sampling · precomputed point sets + pure front-end canvas</footer>
 
 <script>
 const LA = [0, 0.02, 0.04, 0.08, 0.16];
@@ -217,7 +217,7 @@ function drawZoom() {
   const zctx = zc.getContext("2d");
   if (!state.zoomOn) { zctx.fillStyle="#eef1f2"; zctx.fillRect(0,0,zc.width,zc.height);
     zctx.fillStyle="#889"; zctx.font="13px sans-serif";
-    zctx.fillText("放大镜已关闭", 20, 30); return; }
+    zctx.fillText("Magnifier is off", 20, 30); return; }
   const im = imgCache[p.image_png];
   const view = zc.width / state.zoom / p.width;  // source fraction
   const sw = p.width * view, sh = p.height * view;
@@ -276,7 +276,7 @@ function bindEvents() {
   });
   document.getElementById("toggleZoom").addEventListener("click", e => {
     state.zoomOn = !state.zoomOn;
-    e.target.textContent = "放大镜：" + (state.zoomOn ? "开" : "关");
+    e.target.textContent = "Magnifier: " + (state.zoomOn ? "on" : "off");
     drawZoom();
   });
   document.getElementById("resetView").addEventListener("click", () => {

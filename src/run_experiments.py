@@ -108,6 +108,8 @@ def main():
                         help="use the differentiable soft cell entropy (fixed-edge ablation becomes a genuine ablation)")
     parser.add_argument("--out-suffix", default="",
                         help="suffix for output CSV filenames, e.g. '_soft'; keeps legacy results intact")
+    parser.add_argument("--images", nargs="+", default=None,
+                        help="subset of image names to run (default: all); main mode merges into the existing CSV")
     args = parser.parse_args()
     ROOT.joinpath("results").mkdir(exist_ok=True)
     ROOT.joinpath("figures").mkdir(exist_ok=True)
@@ -115,11 +117,19 @@ def main():
     save_images(images, ROOT / "data")
     start = time.time()
     if args.mode in ("main", "all"):
+        names = list(images) if args.images is None else [n for n in args.images if n in images]
         tasks = [(name, method, seed, args.points, args.outer, args.soft)
-                 for name in images for method in METHODS for seed in range(args.seeds)]
+                 for name in names for method in METHODS for seed in range(args.seeds)]
         rows = parallel_map(run_main_task, tasks, args.workers)
         df = pd.DataFrame(rows).sort_values(["image", "method", "seed"])
-        df.to_csv(ROOT / "results" / f"main_metrics{args.out_suffix}.csv", index=False)
+        out_csv = ROOT / "results" / f"main_metrics{args.out_suffix}.csv"
+        if args.images is not None and out_csv.exists():
+            # Incremental merge: replace rows for the images we just ran.
+            old = pd.read_csv(out_csv)
+            keys = ["image", "method", "seed"]
+            old = old[~old.set_index(keys).index.isin(df.set_index(keys).index)]
+            df = pd.concat([old, df]).sort_values(["image", "method", "seed"])
+        df.to_csv(out_csv, index=False)
         print(f"Saved {len(df)} main runs", flush=True)
     if args.mode in ("uniform", "all"):
         tasks = [(method, seed, 256, 20, 96)

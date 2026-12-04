@@ -316,7 +316,60 @@ def main():
     quantitative_figures(df, image_method, paired)
     uniform_figures(uniform)
     sensitivity_figures(args.suffix)
+    triple_comparison()
     print("Generated figures and statistical tables")
+
+
+def triple_comparison(images=("sharp_edge", "diagonal_bands", "camera"), seed=0):
+    """Three-way comparison: isotropic BNOT vs our automatic structure field vs
+    a hand-drawn constant direction (Li-et-al-style manual input)."""
+    def load(name, method):
+        path = RES / "points" / f"{name}_{method}_s{seed}.npz"
+        return np.load(path) if path.exists() else None
+
+    rows = []
+    for name in images:
+        b = load(name, "bnot"); f = load(name, "full"); m = load(name, "manual")
+        if b is not None and f is not None and m is not None:
+            rows.append((name, b, f, m))
+    if not rows:
+        print("triple_comparison: extra variants not found, skipped")
+        return
+    fig, axes = plt.subplots(len(rows), 3, figsize=(12.6, 4.2 * len(rows)))
+    if len(rows) == 1:
+        axes = axes[None, :]
+    for r, (name, b, f, m) in enumerate(rows):
+        rho = b["rho"]
+        for c, (dat, title) in enumerate([
+                (b, "BNOT-Raster (isotropic)"),
+                (f, "SAOT-Full (structure tensor, automatic)"),
+                (m, "Manual direction field (45 deg, hand-drawn)")]):
+            ax = axes[r, c]
+            ax.imshow(1 - rho, cmap="gray", vmin=0, vmax=1, extent=(0, rho.shape[1], rho.shape[0], 0))
+            ax.scatter(dat["points"][:, 0], dat["points"][:, 1], s=13, c="#1A1E21", alpha=0.9, edgecolors="none")
+            # Short oriented strokes colored by coherence of the field actually used.
+            p = dat["points"]
+            coh = dat["coherence"]
+            th = dat["theta"]
+            ij = np.clip(np.floor(p).astype(int), 0, rho.shape[0] - 1)
+            coh_p = coh[ij[:, 1], ij[:, 0]]
+            th_p = th[ij[:, 1], ij[:, 0]]
+            strong = coh_p > 0.25
+            vec = np.column_stack((np.cos(th_p), np.sin(th_p)))
+            base = np.median(cKDTree(p).query(p, k=2)[0][:, 1])
+            lengths = base * 0.7
+            seg = np.stack((p - 0.5 * lengths[:, None] * vec, p + 0.5 * lengths[:, None] * vec), axis=1)
+            lc = LineCollection(seg[strong], colors="#B34700", linewidths=0.9, alpha=0.75)
+            ax.add_collection(lc)
+            ax.set_xlim(0, rho.shape[1]); ax.set_ylim(rho.shape[0], 0)
+            ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
+            if r == 0:
+                ax.set_title(title, fontsize=11.5)
+        axes[r, 0].set_ylabel(name.replace("_", " ").title(), fontsize=11)
+    fig.suptitle("Automatic structure perception vs hand-drawn direction fields (orange strokes = coherent regions)",
+                 fontsize=14, y=0.995)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    save(fig, "triple_comparison.png")
 
 
 if __name__ == "__main__":

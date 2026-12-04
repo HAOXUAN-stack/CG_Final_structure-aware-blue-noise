@@ -17,6 +17,7 @@
 | SAOT-FixedEdge | 消融：边缘权重改为常数（非梯度自适应） |
 | SAOT-DR | BNOT-Raster + 变分去规则化（近邻距离熵） |
 | SAOT-DR-Full | 全部项：容量权重 + 各向异性 + 边缘熵 + 去规则化 |
+| SAOT-Manual | 对比项：各向异性场换成手工指定的恒定方向（45°，模拟 Li et al. 手工输入），其余与 SAOT-Full 相同 |
 
 三个正则项的核心思想：
 
@@ -37,7 +38,17 @@
 
 ## 环境
 
-Python 3.12，依赖 NumPy、SciPy、pandas、Matplotlib、scikit-image、Pillow（版本见 `requirements.txt`）。无需联网或下载数据集：四张自然/测试图由 scikit-image 自带，另外四张为合成图。
+Python 3.12，依赖 NumPy、SciPy、pandas、Matplotlib、scikit-image、Pillow（版本见 `requirements.txt`）。八个标准输入无需联网；可选的 BSDS500 子集见下节。
+
+## BSDS500 子集（可选）
+
+proposal 承诺的 BSDS500 图按需加载：`data/bsds/` 目录为空时所有实验照常运行八张标准图；放入 JPG 后 `make_images()` 会自动追加 `bsds_<id>` 输入，`run_experiments.py --images bsds_<id> ...` 即可增量重跑受影响部分并合并进现有 CSV。获取方式（官方档案约 70MB，仅研究用途）：
+
+```bash
+curl -o BSR_bsds500.tgz https://www2.eecs.berkeley.edu/Research/Projects/CS/vision/grouping/BSR/BSR_bsds500.tgz
+PYTHONPATH=src python src/select_bsds.py BSR_bsds500.tgz   # 按边缘强度×相干度自动挑 3 张清晰轮廓图
+PYTHONPATH=src python src/run_experiments.py --mode main --soft --out-suffix _soft --workers 4 --images bsds_XXXX bsds_YYYY bsds_ZZZZ
+```
 
 ## 复现全部实验
 
@@ -56,6 +67,9 @@ PYTHONPATH=src python src/make_figures.py --suffix _soft
 
 # 收敛过程动画（GIF）
 PYTHONPATH=src python src/make_animation.py --soft --lam-dereg 32
+
+# 三联对比图（BNOT vs 本方法自动感知 vs 手工方向场），生成 figures/triple_comparison.png
+PYTHONPATH=src python src/run_extra_variants.py --soft
 
 # 数值校验
 PYTHONPATH=src python src/validate_solver.py
@@ -76,6 +90,8 @@ PYTHONPATH=src python src/run_experiments.py --mode main --workers 1 --seeds 1 -
 - `src/run_sweep.py`：λ_a / λ_e / λ_d 权重敏感性实验。
 - `src/make_figures.py`：图表与配对统计表。
 - `src/make_animation.py`：收敛过程动画（随机撒点 → W-step 均匀化 → X-step 结构对齐）。
+- `src/run_extra_variants.py`：三联对比图专用变体（bnot / full / manual）。
+- `src/select_bsds.py`：从 BSDS500 官方档案中按边缘强度与相干度挑选清晰轮廓图。
 - `src/export_demo_data.py`：为交互式 demo 预计算点集（输出到 `demo/`）。
 - `src/validate_solver.py`：梯度有限差分校验与确定性/质量守恒检查。
 - `results/main_metrics*.csv`：主实验逐组指标。
