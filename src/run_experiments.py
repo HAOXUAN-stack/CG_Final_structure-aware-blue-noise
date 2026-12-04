@@ -21,12 +21,12 @@ METHODS = ["wcs", "bnot", "aniso", "entropy", "full", "fixed_edge"]
 
 
 def run_main_task(task):
-    name, method, seed, n_points, n_outer = task
+    name, method, seed, n_points, n_outer, soft = task
     image = make_images()[name]
     rho = normalize_density(image)
     cfg = Config(n_points=n_points, n_outer=n_outer, weight_maxiter=60,
                  lambda_aniso=0.04, lambda_edge=0.005,
-                 aniso_strength=1.5, seed=seed)
+                 aniso_strength=1.5, seed=seed, soft_entropy=soft)
     result = optimize_saot(rho, cfg, method)
     stats = result["stats"]
     stats.update(minimum_distance_stats(result["points"], rho.shape))
@@ -102,6 +102,10 @@ def main():
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--points", type=int, default=120)
     parser.add_argument("--outer", type=int, default=16)
+    parser.add_argument("--soft", action="store_true",
+                        help="use the differentiable soft cell entropy (fixed-edge ablation becomes a genuine ablation)")
+    parser.add_argument("--out-suffix", default="",
+                        help="suffix for output CSV filenames, e.g. '_soft'; keeps legacy results intact")
     args = parser.parse_args()
     ROOT.joinpath("results").mkdir(exist_ok=True)
     ROOT.joinpath("figures").mkdir(exist_ok=True)
@@ -109,11 +113,11 @@ def main():
     save_images(images, ROOT / "data")
     start = time.time()
     if args.mode in ("main", "all"):
-        tasks = [(name, method, seed, args.points, args.outer)
+        tasks = [(name, method, seed, args.points, args.outer, args.soft)
                  for name in images for method in METHODS for seed in range(args.seeds)]
         rows = parallel_map(run_main_task, tasks, args.workers)
         df = pd.DataFrame(rows).sort_values(["image", "method", "seed"])
-        df.to_csv(ROOT / "results" / "main_metrics.csv", index=False)
+        df.to_csv(ROOT / "results" / f"main_metrics{args.out_suffix}.csv", index=False)
         print(f"Saved {len(df)} main runs", flush=True)
     if args.mode in ("uniform", "all"):
         tasks = [(method, seed, 256, 20, 96)
