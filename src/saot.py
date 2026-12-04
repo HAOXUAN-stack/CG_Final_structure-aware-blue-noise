@@ -23,6 +23,11 @@ class Config:
     aniso_strength: float = 0.75
     histogram_bins: int = 8
     gradient_adaptive_edge: bool = True
+    # Differentiable cell entropy via softmax membership over power cells.
+    # When False, the legacy (frozen-histogram) entropy is used, which has no
+    # positional gradient and makes the fixed-edge ablation degenerate.
+    soft_entropy: bool = False
+    soft_temperature_scale: float = 0.15
     seed: int = 0
 
 
@@ -158,6 +163,70 @@ def cell_entropy(labels: np.ndarray, rho_flat: np.ndarray, n: int, bins: int) ->
     return terms.sum(axis=1) / np.log(bins)
 
 
+class SoftCellEntropy:
+    """Differentiable per-cell density-histogram entropy.
+
+    Each pixel receives a softmax membership over the power cells
+    (temperature-scaled negative power distance), so the per-cell entropy
+    depends smoothly on the sample positions. This gives the edge
+    regularization term a genuine positional gradient, including its
+    constant-edge-weight (fixed_edge) ablation.
+
+    Gradient (per sample i, with B_pb the fixed density-bin indicator of
+    pixel p, C_ib = sum_p rho_p m_pi B_pb, P_ib = C_ib / C_i., and
+    s_ib = dH_i/dC_ib = -(ln P_ib / log(bins) + H_i) / C_i.):
+
+    The energy weights cells by c_i = edge_scales_i * a(x_i), so the total
+    derivative must also account for x_i shifting the softmax denominator of
+    every other cell's memberships (dm_pj/dx_i = m_pi (delta_ij - m_pj) * 2 (p - x_i) / T):
+
+        d/dx_i sum_j c_j H_j = (2/T) sum_p rho_p m_pi (p - x_i) [c_i s_i(b(p)) - sum_j c_j m_pj s_j(b(p))]
+
+    where T is the softmax temperature.
+    """
+
+    def __init__(self, diagram: "RasterPowerDiagram", x: np.ndarray, w: np.ndarray,
+                 bins: int, temperature: float):
+        self.bins = bins
+        self.temperature = max(temperature, 1e-9)
+        rho_flat = diagram.flat_rho
+        self._rho = rho_flat
+        self._pixels = diagram.pixels
+        d2 = diagram.p2[:, None] + np.einsum("ij,ij->i", x, x)[None, :] - 2.0 * diagram.pixels @ x.T
+        logits = -(d2 - w[None, :]) / self.temperature
+        logits -= logits.max(axis=1, keepdims=True)
+        m = np.exp(logits)
+        m /= m.sum(axis=1, keepdims=True)  # pixels x n soft memberships
+        self._m = m
+
+        density_bin = np.minimum((rho_flat * bins).astype(int), bins - 1)
+        onehot = np.zeros((rho_flat.size, bins))
+        onehot[np.arange(rho_flat.size), density_bin] = 1.0
+
+        counts = m.T @ (rho_flat[:, None] * onehot)  # n x bins
+        total = np.maximum(counts.sum(axis=1, keepdims=True), 1e-12)
+        p = counts / total
+        safe_p = np.maximum(p, 1e-12)
+        self.H = -(np.where(p > 1e-12, p * np.log(safe_p), 0.0)).sum(axis=1) / np.log(bins)
+
+        # dH/dC pieces; because P_ib is normalized by C_i., the derivative
+        # carries a cross-bin term, which simplifies to
+        # s_ib = -(ln P_ib / logB + H_i) / C_i.
+        s = -(np.log(safe_p) / np.log(bins) + self.H[:, None]) / total  # n x bins
+        s[p <= 1e-12] = 0.0
+        self._s_bin = s[:, density_bin]  # n x pixels (gather per-pixel bin column)
+
+    def gradient(self, x: np.ndarray, cell_weights: np.ndarray) -> np.ndarray:
+        """Full gradient of sum_j cell_weights_j * H_j with respect to x."""
+        cs = cell_weights[:, None] * self._s_bin  # n x pixels
+        h = (self._m * cs.T).sum(axis=1)  # pixels
+        v = self._m * (cs.T - h[:, None])  # pixels x n
+        v = v * self._rho[:, None]
+        a = v.T @ self._pixels  # n x 2
+        s_sum = v.sum(axis=0)  # n
+        return (2.0 / self.temperature) * (a - s_sum[:, None] * x)
+
+
 class PairAnisotropy:
     """Fixed-structure quadratic pair potential for one position substep."""
     def __init__(self, x, theta, coherence, scales, strength):
@@ -209,14 +278,23 @@ class PairAnisotropy:
         return grad
 
 
-def _position_value(x, masses, bary, target_m, pair, lam_a, lam_e, edge_scales, entropy, edge_weight_mode, structure):
+def _position_value(x, masses, bary, target_m, pair, lam_a, lam_e, edge_scales, entropy,
+                    edge_weight_mode, structure, soft_ctx=None):
     transport = np.sum(masses * np.sum((x - bary) ** 2, axis=1)) / (2.0 * target_m)
     aniso = pair.value(x) if lam_a != 0 else 0.0
     if lam_e != 0:
+        if soft_ctx is not None:
+            # Re-evaluate the differentiable entropy at this candidate x so the
+            # line search sees the true positional dependence of the histogram.
+            soft = SoftCellEntropy(soft_ctx["diagram"], x, soft_ctx["w"],
+                                   soft_ctx["bins"], soft_ctx["temperature"])
+            cell_h = soft.H
+        else:
+            cell_h = entropy
         a = bilinear(structure.gradient_magnitude, x)
         if not edge_weight_mode:
             a = np.full_like(a, np.mean(structure.gradient_magnitude))
-        edge = np.sum(edge_scales * a * entropy)
+        edge = np.sum(edge_scales * a * cell_h)
     else:
         edge = 0.0
     return transport + lam_a * aniso + lam_e * edge
@@ -267,7 +345,16 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
         else:
             w = np.zeros(n)
         labels, _, transport, masses, bary = diagram.assign(x, w)
-        entropy = cell_entropy(labels, diagram.flat_rho, n, config.histogram_bins)
+        if lam_e != 0 and config.soft_entropy:
+            temperature = config.soft_temperature_scale * (diagram.total_mass / n)
+            soft_ctx = {"diagram": diagram, "w": w, "bins": config.histogram_bins,
+                        "temperature": temperature}
+            soft0 = SoftCellEntropy(diagram, x, w, config.histogram_bins, temperature)
+            entropy = soft0.H  # differentiable per-cell entropy at the current x
+        else:
+            soft_ctx = None
+            soft0 = None
+            entropy = cell_entropy(labels, diagram.flat_rho, n, config.histogram_bins)
         cap_rms = float(np.sqrt(np.mean(((masses - target_m) / target_m) ** 2)))
         history.append({"outer": outer, "transport": transport, "capacity_rms": cap_rms,
                         "elapsed": time.perf_counter() - start_time})
@@ -287,18 +374,31 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
         grad = (masses[:, None] / target_m) * (x - bary)
         grad += lam_a * pair.gradient(x)
         if lam_e != 0:
-            a_x = bilinear(structure.gradient_magnitude, x)
-            if not adaptive:
-                a_x[:] = np.mean(structure.gradient_magnitude)
-                hgx = np.zeros(n)
-                hgy = np.zeros(n)
+            if soft0 is not None:
+                # d/dx of sum_i edge_scales_i * a(x_i) * H_i(x).
+                # The soft entropy contributes a genuine positional gradient
+                # even in the fixed-edge ablation (where grad a == 0).
+                if adaptive:
+                    hgx = bilinear(structure.grad_g_x, x)
+                    hgy = bilinear(structure.grad_g_y, x)
+                    grad += lam_e * edge_scales[:, None] * entropy[:, None] * np.column_stack((hgx, hgy))
+                    a_eff = bilinear(structure.gradient_magnitude, x)
+                else:
+                    a_eff = np.full(n, np.mean(structure.gradient_magnitude))
+                grad += lam_e * soft0.gradient(x, edge_scales * a_eff)
             else:
-                hgx = bilinear(structure.grad_g_x, x)
-                hgy = bilinear(structure.grad_g_y, x)
-            grad += lam_e * edge_scales[:, None] * entropy[:, None] * np.column_stack((hgx, hgy))
+                a_x = bilinear(structure.gradient_magnitude, x)
+                if not adaptive:
+                    a_x[:] = np.mean(structure.gradient_magnitude)
+                    hgx = np.zeros(n)
+                    hgy = np.zeros(n)
+                else:
+                    hgx = bilinear(structure.grad_g_x, x)
+                    hgy = bilinear(structure.grad_g_y, x)
+                grad += lam_e * edge_scales[:, None] * entropy[:, None] * np.column_stack((hgx, hgy))
 
         value0 = _position_value(x, masses, bary, target_m, pair, lam_a, lam_e,
-                                 edge_scales, entropy, adaptive, structure)
+                                 edge_scales, entropy, adaptive, structure, soft_ctx)
         direction = -grad
         directional = float(np.sum(grad * direction))
         step = 1.0
@@ -308,7 +408,7 @@ def optimize_saot(rho: np.ndarray, config: Config, method: str = "full"):
             trial[:, 0] = np.clip(trial[:, 0], 0.05, rho.shape[1] - 0.05)
             trial[:, 1] = np.clip(trial[:, 1], 0.05, rho.shape[0] - 0.05)
             value1 = _position_value(trial, masses, bary, target_m, pair, lam_a, lam_e,
-                                     edge_scales, entropy, adaptive, structure)
+                                     edge_scales, entropy, adaptive, structure, soft_ctx)
             if value1 <= value0 + 1e-4 * step * directional + 1e-12:
                 accepted = True
                 break

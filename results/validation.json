@@ -1,9 +1,13 @@
 {
   "position_gradient": {
-    "analytic_directional_derivative": 1.6127204689334342,
+    "analytic_directional_derivative": 1.612720468933434,
     "finite_difference_directional_derivative": 1.6100803122753857,
-    "absolute_error": 0.002640156658048509,
-    "relative_error": 0.00163976705877324
+    "absolute_error": 0.002640156658048287,
+    "relative_error": 0.0016397670587731021
+  },
+  "soft_entropy_gradient": {
+    "relative_error": 2.4731748549313732e-09,
+    "passed": true
   },
   "deterministic_repeat": true,
   "mass_conservation_absolute_error": 0.0,
@@ -11,5 +15,6 @@
   "main_numeric_nan_count": 0,
   "main_raw_point_archives": 144,
   "position_gradient_passed": true,
+  "soft_entropy_gradient_passed": true,
   "all_core_checks_passed": true
 }
