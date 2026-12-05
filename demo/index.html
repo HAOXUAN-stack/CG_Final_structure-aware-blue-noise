@@ -106,6 +106,7 @@
 </div>
 <footer>CS460 Final Project · Structure-Aware Optimal-Transport Blue Noise Sampling · precomputed point sets + pure front-end canvas</footer>
 
+<script src="data_bundle.js"></script>
 <script>
 const LA = [0, 0.02, 0.04, 0.08, 0.16];
 const LE = [0, 0.002, 0.005, 0.01, 0.02];
@@ -115,6 +116,10 @@ const store = {};   // name -> payload
 const state = { img:"sharp_edge", variant:null, zoomOn:true, zx:0.5, zy:0.5, zoom:4 };
 
 function loadData(name) {
+  if (window.DEMO_DATA && window.DEMO_DATA[name]) {
+    store[name] = window.DEMO_DATA[name];
+    return Promise.resolve(store[name]);
+  }
   return fetch("data_" + name + ".json").then(r => r.json()).then(p => { store[name] = p; return p; });
 }
 

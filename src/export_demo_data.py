@@ -94,6 +94,17 @@ def main():
         with open(out, "w") as f:
             json.dump(payload, f)
         print(f"Saved {out} ({out.stat().st_size // 1024} KB)", flush=True)
+    # Bundle all JSONs into a JS file so index.html also works from file://
+    # (browsers block fetch() of local JSON under file://).
+    bundle = {}
+    for path in DEMO.glob("data_*.json"):
+        bundle[path.stem.replace("data_", "")] = json.loads(path.read_text(encoding="utf-8"))
+    bundle_path = DEMO / "data_bundle.js"
+    bundle_path.write_text(
+        "window.DEMO_DATA = " + json.dumps(bundle, ensure_ascii=False, separators=(",", ":")) + ";
+",
+        encoding="utf-8")
+    print(f"Saved {bundle_path} ({bundle_path.stat().st_size // 1024} KB)", flush=True)
 
 
 if __name__ == "__main__":
