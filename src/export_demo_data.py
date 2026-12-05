@@ -101,8 +101,7 @@ def main():
         bundle[path.stem.replace("data_", "")] = json.loads(path.read_text(encoding="utf-8"))
     bundle_path = DEMO / "data_bundle.js"
     bundle_path.write_text(
-        "window.DEMO_DATA = " + json.dumps(bundle, ensure_ascii=False, separators=(",", ":")) + ";
-",
+        "window.DEMO_DATA = " + json.dumps(bundle, ensure_ascii=False, separators=(",", ":")) + ";\n",
         encoding="utf-8")
     print(f"Saved {bundle_path} ({bundle_path.stat().st_size // 1024} KB)", flush=True)
 
