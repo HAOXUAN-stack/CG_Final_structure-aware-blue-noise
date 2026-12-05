@@ -357,7 +357,7 @@ def triple_comparison(images=("sharp_edge", "diagonal_bands", "camera"), seed=0)
             strong = coh_p > 0.25
             vec = np.column_stack((np.cos(th_p), np.sin(th_p)))
             base = np.median(cKDTree(p).query(p, k=2)[0][:, 1])
-            lengths = base * 0.7
+            lengths = np.full(len(p), base * 0.7)
             seg = np.stack((p - 0.5 * lengths[:, None] * vec, p + 0.5 * lengths[:, None] * vec), axis=1)
             lc = LineCollection(seg[strong], colors="#B34700", linewidths=0.9, alpha=0.75)
             ax.add_collection(lc)

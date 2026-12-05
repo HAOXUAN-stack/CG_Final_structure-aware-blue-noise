@@ -75,7 +75,7 @@ def main():
         for ld in args.lam_grid:
             tasks.append((name, f"ld={ld:g}", 0.04, 0.005, ld, args.soft))
         variants = []
-        with ProcessPoolExecutor(max_workers=5) as pool:
+        with ProcessPoolExecutor(max_workers=2) as pool:
             futures = {pool.submit(run_variant, t): t for t in tasks}
             for i, fut in enumerate(as_completed(futures), 1):
                 variants.append(fut.result())
